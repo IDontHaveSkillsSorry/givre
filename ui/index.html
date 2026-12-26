@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Givre</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="bar" data-tauri-drag-region>
+  <span class="brand" data-tauri-drag-region>Givre</span><span id="link" role="status"></span><div class="grow" data-tauri-drag-region></div>
+  <div class="menu-wrap">
+    <button class="btn square ic" id="settings-btn" aria-label="Réglages" aria-expanded="false" aria-controls="settings">&#xE713;</button>
+    <div class="pop" id="settings" hidden>
+      <div class="line"><span>Lancer avec Windows<small>Copie Givre dans Program Files, demande une autorisation</small></span><button class="switch" id="autostart" role="switch" aria-checked="false" aria-label="Lancer avec Windows"><i></i></button></div>
+      <button class="btn wide" id="import">Reprendre mes réglages NZXT CAM</button>
+      <button class="btn wide" id="startup">Choisir les applications au démarrage</button>
+      <p class="note">Désactivez-y NZXT CAM : les deux ne peuvent pas piloter le Kraken en même temps.</p>
+      <p class="note" id="cpu-note"></p>
+      <button class="btn wide" id="elevate" hidden>Relancer en administrateur</button>
+      <p class="note legal">Givre <span id="version"></span>, logiciel libre (GPL-3.0) fourni sans garantie. Projet indépendant, ni affilié à NZXT ni approuvé par NZXT. NZXT, CAM et Kraken sont des marques de leur propriétaire.</p>
+    </div>
+  </div>
+  <button class="win ic" id="min" aria-label="Réduire">&#xE921;</button><button class="win ic" id="close" aria-label="Fermer la fenêtre">&#xE8BB;</button>
+</header>
+<div id="alarm" role="alert" hidden></div>
+<main>
+  <section class="lcd" aria-label="Écran du Kraken">
+    <div class="glass"><canvas id="lcd" width="240" height="240"></canvas></div>
+    <div class="seg" id="view" role="group" aria-label="Affichage"><button data-v="duo">Double</button><button data-v="single">Simple</button><button data-v="native">D'origine</button></div>
+    <div class="row" id="sources"><select id="first" aria-label="Première mesure"></select><select id="second" aria-label="Deuxième mesure"></select></div>
+    <div class="row" id="colors"><label>Couleurs</label><input type="color" id="c0" aria-label="Première couleur"><input type="color" id="c1" aria-label="Deuxième couleur"><button class="btn" id="turn"><span class="ic" aria-hidden="true">&#xE7AD;</span>Pivoter</button></div>
+    <div class="row"><label for="bri">Luminosité</label><input type="range" id="bri" min="0" max="100"><output id="bri-o"></output></div>
+    <p class="note" id="screen-note"></p>
+  </section>
+  <section class="cool">
+    <div class="read">
+      <div class="big"><b id="liquid">--</b><span>Liquide</span></div>
+      <div><b id="pump">--</b><span>Pompe, tr/min</span></div><div><b id="fan">--</b><span>Ventilateurs, tr/min</span></div>
+      <div><b id="cpu">--</b><span>Processeur</span></div><div><b id="gpu">--</b><span>Carte graphique</span></div>
+    </div>
+    <div class="tools">
+      <div class="seg" id="chan" role="group" aria-label="Courbe à régler"><button data-v="pump">Pompe</button><button data-v="fan">Ventilateurs</button></div>
+      <div class="grow"></div>
+      <div class="seg" id="preset" role="group" aria-label="Réglage"><button data-v="0">Silencieux</button><button data-v="1">Performance</button><button data-v="2">Perso</button></div>
+    </div>
+    <svg id="plot" role="group" aria-label="Vitesse selon la température du liquide"></svg>
+    <p class="note" id="hint"></p>
+  </section>
+</main>
+<div id="toast" role="status" hidden></div>
+<dialog id="notice">
+  <h1>Avant de commencer</h1>
+  <p>Givre règle la pompe et les ventilateurs qui refroidissent votre processeur. Un mauvais réglage peut provoquer une surchauffe, un arrêt du PC ou des dégâts.</p>
+  <ul><li>Vous l'utilisez à vos risques. Les auteurs ne sont pas responsables des dommages, dans les limites prévues par la loi.</li>
+  <li>Utiliser un logiciel tiers peut avoir un effet sur votre garantie. Vérifiez ses conditions.</li>
+  <li>Projet indépendant, ni affilié à NZXT ni approuvé par NZXT.</li></ul>
+  <p>Givre garde la pompe à 60 % au minimum, passe tout à fond à 59 °C et enregistre les courbes dans le Kraken, qui continue sans Givre.</p>
+  <p id="imported"></p>
+  <label class="ok"><input type="checkbox" id="agree"> J'ai compris et j'accepte ces risques</label>
+  <button class="btn main" id="accept" disabled>Commencer</button>
+</dialog>
+<script src="app.js"></script>
+</body></html>
