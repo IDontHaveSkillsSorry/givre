@@ -95,6 +95,7 @@ dialog ul{padding-left:18px;margin:12px 0;color:#c4d0d3}dialog li+li{margin-top:
 #props{display:flex;flex-direction:column;gap:12px;padding-top:14px;border-top:1px solid var(--line)}
 #p-edit .row{flex-wrap:wrap}
 input[type=text]{width:230px;height:34px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line);background:var(--panel);user-select:text}
-#i-src{flex:none;width:230px}
+#i-src,#i-shape{flex:none;width:230px}
+#r-unit{justify-content:space-between;color:var(--dim)}#i-unit{width:18px;height:18px;accent-color:var(--ice)}
 .btn:disabled{color:#5d6b70;background:var(--panel)}
 @media (prefers-reduced-motion:reduce){*{transition-duration:0s!important}}

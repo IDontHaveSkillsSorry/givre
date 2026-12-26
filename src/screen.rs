@@ -38,7 +38,8 @@ impl Values {
             Source::Text => i.text.clone(),
             Source::Clock => self.clock.clone(),
             Source::Pump | Source::Fan => self.get(i.source).map_or("--".into(), |v| format!("{:.0}", (v / 10.0).round() * 10.0)),
-            s => self.get(s).map_or("--".into(), |v| format!("{v:.0}")),
+            Source::Line => String::new(),
+            s => self.get(s).map_or("--".into(), |v| format!("{v:.0}{}", if i.unit { "°" } else { "" })),
         }
     }
     /// Part de la jauge. L'heure et le texte n'en ont pas : l'anneau est alors plein.
@@ -49,7 +50,6 @@ impl Values {
 }
 /// Hauteur des chiffres rapportee a la taille de police.
 const CAP: f32 = 0.71;
-const RING: f32 = 0.022;
 
 impl Painter {
     pub fn new() -> Self {
@@ -58,11 +58,12 @@ impl Painter {
         Painter { font }
     }
     /// A partir de 100 degres, la taille baisse pour que trois chiffres gardent la place de deux.
-    fn px(i: &Item, s: &str) -> f32 { if matches!(i.source, Source::Cpu | Source::Gpu | Source::Liquid) && s.len() > 2 { i.size * 0.66 } else { i.size } }
+    fn px(i: &Item, s: &str) -> f32 { if matches!(i.source, Source::Cpu | Source::Gpu | Source::Liquid) && s.chars().filter(char::is_ascii_digit).count() > 2 { i.size * 0.66 } else { i.size } }
     fn width(&self, s: &str, px: f32) -> f32 { self.font.as_ref().map_or(0.0, |f| { let f = f.as_scaled(px); s.chars().map(|k| f.h_advance(f.glyph_id(k))).sum() }) }
     /// Demi-largeur et demi-hauteur occupees.
     fn half(&self, i: &Item, v: &Values) -> (f32, f32) {
         if i.gauge { return (i.size / 2.0, i.size / 2.0); }
+        if i.source == Source::Line { return (i.thick / 2.0, i.size / 2.0); }
         let s = v.text(i);
         let px = Self::px(i, &s);
         // L'approche des lettres n'est pas de l'encre : elle est retiree de chaque cote.
@@ -72,6 +73,7 @@ impl Painter {
     pub fn boxes(&self, s: &Screen, v: &Values) -> Vec<[f32; 4]> { s.items.iter().map(|i| { let (w, h) = self.half(i, v); [i.x - w, i.y - h, i.x + w, i.y + h] }).collect() }
     /// Plus grande taille qui tient dans l'ecran rond sans deplacer l'element, mesuree sur l'encre reelle.
     pub fn fit(&self, i: &Item, v: &Values) -> f32 {
+        if i.source == Source::Line && !i.gauge { let (x, y) = ((i.x - 120.0).abs() + i.thick / 2.0, (i.y - 120.0).abs()); return (2.0 * ((119.5f32.powi(2) - x * x).max(0.0).sqrt() - y)).max(8.0); }
         // Une mesure change sans cesse : la place doit suffire aux 8, larges, et aux 7 et 4, aux coins pointus.
         let t = v.text(i);
         let tries: Vec<String> = if i.source == Source::Text { vec![t] } else {
@@ -104,14 +106,20 @@ impl Painter {
     /// Image en RGB 5-6-5, octet de poids fort en premier. Les derniers elements passent devant.
     pub fn draw(&self, s: &Screen, v: &Values) -> Vec<u8> {
         let mut c = Canvas(vec![f3(s.background); SIZE * SIZE]);
+        let track = if s.background.iter().map(|v| *v as u32).sum::<u32>() > 380 { [0.0; 3] } else { [255.0; 3] };
         for i in &s.items {
             let col = f3(i.color);
             if i.gauge {
-                let w = (i.size * RING).max(3.0);
+                let w = i.thick.min(i.size / 2.0);
                 let r = i.size / 2.0 - w / 2.0;
-                c.arc((i.x, i.y), -180.0, 179.9, r, w, col, 0.18);
-                let p = v.part(i.source);
-                if p > 0.0 { c.arc((i.x, i.y), -180.0, -180.0 + 359.9 * p, r, w, col, 1.0); }
+                let (from, to) = match i.shape { Shape::Full => (-180.0, 179.9), Shape::Left => (190.0, 350.0), Shape::Right => (10.0, 170.0) };
+                c.arc((i.x, i.y), from, to, r, w, track, 0.14);
+                let n = (to - from) * v.part(i.source);
+                // Les deux moities se remplissent depuis le bas.
+                if n > 0.0 { if i.shape == Shape::Right { c.arc((i.x, i.y), to - n, to, r, w, col, 1.0) } else { c.arc((i.x, i.y), from, from + n, r, w, col, 1.0) } }
+            } else if i.source == Source::Line {
+                let cover = |p: i32, at: f32, len: f32| ((p as f32 + 1.0).min(at + len / 2.0) - (p as f32).max(at - len / 2.0)).clamp(0.0, 1.0);
+                for y in 0..SIZE as i32 { for x in 0..SIZE as i32 { c.mix(x, y, col, cover(x, i.x, i.thick) * cover(y, i.y, i.size)); } }
             } else {
                 let t = v.text(i);
                 let px = Self::px(i, &t);
@@ -157,11 +165,29 @@ mod tests {
     #[test]
     fn default_numbers_fill_the_round_screen_without_being_cut() {
         let p = Painter::new();
-        for items in [duo(Source::Cpu, Source::Gpu, [[9; 3]; 2], [255; 3]), single(Source::Cpu, [9; 3], [255; 3])] {
+        for items in [big(Source::Cpu, Source::Gpu, [[9; 3]; 2], [255; 3]), single(Source::Cpu, [9; 3], [255; 3])] {
             let s = Screen { items: items.into_iter().filter(|i| !i.gauge).map(|mut i| { if i.source == Source::Gpu { i.source = Source::Cpu } i }).collect(), ..Default::default() };
             for t in (10..=105).map(|t| t as f32) { assert_eq!(lit(&p.draw(&s, &vals(t)), 120.0), 0, "coupe a {t}"); }
             assert!(lit(&p.draw(&s, &vals(47.0)), 114.0) > 0, "place perdue");
         }
+    }
+    #[test]
+    fn default_screen_is_side_by_side_with_one_gauge_per_half() {
+        let p = Painter::new();
+        let s = Screen { items: duo(Source::Cpu, Source::Gpu, [[255, 0, 0], [0, 0, 255]], [255; 3]), ..Default::default() };
+        assert_eq!(s.items, duo(Source::Cpu, Source::Gpu, [[255, 0, 0], [0, 0, 255]], [255; 3]));
+        assert_eq!(Screen::default().items.len(), s.items.len());
+        let count = |f: &[u8], c: u16, r: std::ops::Range<usize>| (0..SIZE).flat_map(|y| r.clone().map(move |x| (x, y))).filter(|(x, y)| px(f, *x, *y) == c).count();
+        let (lo, hi) = (p.draw(&s, &vals(40.0)), p.draw(&s, &vals(80.0)));
+        assert!(count(&lo, 0xF800, 0..120) > 50 && count(&lo, 0xF800, 120..240) == 0);
+        assert!(count(&lo, 0x001F, 120..240) > 50 && count(&lo, 0x001F, 0..120) == 0);
+        assert!(count(&hi, 0xF800, 0..120) > count(&lo, 0xF800, 0..120) * 2);
+        for t in [30.0, 47.0, 88.0, 100.0] { assert_eq!(lit(&p.draw(&s, &vals(t)), 119.0), 0); }
+    }
+    #[test]
+    fn degree_sign_can_be_hidden() {
+        let i = |unit| Item { unit, ..Default::default() };
+        assert_eq!((vals(47.0).text(&i(true)), vals(47.0).text(&i(false))), ("47°".into(), "47".into()));
     }
     #[test]
     fn items_can_be_placed_anywhere() {
@@ -174,7 +200,7 @@ mod tests {
     #[test]
     fn every_kind_of_item_is_drawn_even_huge_or_off_screen() {
         let p = Painter::new();
-        for source in [Source::Cpu, Source::Gpu, Source::Liquid, Source::Pump, Source::Fan, Source::Clock, Source::Text] { for gauge in [false, true] { for (x, size) in [(120.0, 60.0), (0.0, 400.0), (240.0, 8.0)] {
+        for source in [Source::Cpu, Source::Gpu, Source::Liquid, Source::Pump, Source::Fan, Source::Clock, Source::Text, Source::Line] { for gauge in [false, true] { for (x, size) in [(120.0, 60.0), (0.0, 400.0), (240.0, 8.0)] {
             let s = Screen { items: vec![Item { source, gauge, x, size, text: "Été".into(), ..Default::default() }], ..Default::default() };
             let f = p.draw(&s, &vals(50.0));
             assert_eq!(f.len(), FRAME);
@@ -184,7 +210,7 @@ mod tests {
     #[test]
     fn fit_gives_the_largest_size_inside_the_circle() {
         let p = Painter::new();
-        let mut i = Item { source: Source::Cpu, ..Default::default() };
+        let mut i = Item { source: Source::Cpu, unit: false, ..Default::default() };
         i.size = p.fit(&i, &vals(88.0));
         assert!(i.size > 170.0, "{}", i.size);
         let f = |i: Item| p.draw(&Screen { items: vec![i], ..Default::default() }, &vals(47.0));
@@ -195,10 +221,10 @@ mod tests {
     #[test]
     fn two_numbers_use_the_largest_possible_size() {
         let p = Painter::new();
-        let size = duo(Source::Cpu, Source::Gpu, [[9; 3]; 2], [255; 3])[1].size;
-        let best = (80..200).map(|n| n as f32).filter(|n| p.fit(&Item { y: 118.0 - n * CAP / 2.0, ..Default::default() }, &vals(88.0)) >= *n).last().unwrap();
+        let size = big(Source::Cpu, Source::Gpu, [[9; 3]; 2], [255; 3])[1].size;
+        let best = (80..200).map(|n| n as f32).filter(|n| p.fit(&Item { unit: false, y: 118.0 - n * CAP / 2.0, ..Default::default() }, &vals(88.0)) >= *n).last().unwrap();
         println!("possible {best}, retenu {size}");
-        for y in [104.0, 106.0, 108.0, 110.0] { println!("possible simple y={y} {}", p.fit(&Item { y, ..Default::default() }, &vals(88.0))); }
+        for y in [104.0, 106.0, 108.0, 110.0] { println!("possible simple y={y} {}", p.fit(&Item { unit: false, y, ..Default::default() }, &vals(88.0))); }
         assert!(size >= best * 0.98 && size <= best + 1.0);
     }
     #[test]
@@ -219,6 +245,6 @@ mod tests {
     fn dump() {
         let (p, o) = (Painter::new(), std::env::var("OUT").unwrap());
         let c = [[0x6B, 0, 0xDE], [0xD6, 0, 0xBF]];
-        for (n, items) in [("duo", duo(Source::Cpu, Source::Gpu, c, [255; 3])), ("solo", single(Source::Liquid, c[0], [255; 3]))] { std::fs::write(format!("{o}/{n}.bin"), p.draw(&Screen { items, ..Default::default() }, &vals(48.0))).unwrap(); }
+        for (n, items) in [("duo", duo(Source::Cpu, Source::Gpu, c, [255; 3])), ("solo", big(Source::Cpu, Source::Gpu, c, [255; 3]))] { std::fs::write(format!("{o}/{n}.bin"), p.draw(&Screen { items, ..Default::default() }, &vals(48.0))).unwrap(); }
     }
 }

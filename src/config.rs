@@ -12,7 +12,11 @@ pub const QUIET_FAN: Curve = [30, 30, 35, 40, 50, 65, 80, 95, 100];
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Source { Cpu, Gpu, Liquid, Pump, Fan, Clock, Text }
+pub enum Source { Cpu, Gpu, Liquid, Pump, Fan, Clock, Text, Line }
+/// Forme d'une jauge : anneau complet ou moitie d'ecran.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Shape { Full, Left, Right }
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum View { Custom, Native }
@@ -20,8 +24,8 @@ pub enum View { Custom, Native }
 /// Un element de l'ecran : (x, y) est son centre, `size` la hauteur de police ou le diametre de la jauge.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Item { pub source: Source, pub gauge: bool, pub x: f32, pub y: f32, pub size: f32, pub color: Rgb, pub text: String }
-impl Default for Item { fn default() -> Self { Item { source: Source::Cpu, gauge: false, x: 120.0, y: 120.0, size: 100.0, color: [255; 3], text: String::new() } } }
+pub struct Item { pub source: Source, pub gauge: bool, pub shape: Shape, pub thick: f32, pub unit: bool, pub x: f32, pub y: f32, pub size: f32, pub color: Rgb, pub text: String }
+impl Default for Item { fn default() -> Self { Item { source: Source::Cpu, gauge: false, shape: Shape::Full, thick: 5.0, unit: true, x: 120.0, y: 120.0, size: 100.0, color: [255; 3], text: String::new() } } }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -30,13 +34,24 @@ impl Default for Screen {
     fn default() -> Self { Screen { view: View::Custom, items: duo(Source::Cpu, Source::Gpu, [[120, 214, 235], [255, 176, 92]], [255; 3]), background: [0; 3], brightness: 60, rotation: 0 } }
 }
 fn name(s: Source) -> &'static str { match s { Source::Cpu => "CPU", Source::Gpu => "GPU", Source::Liquid => "LIQ", Source::Pump => "POMPE", Source::Fan => "VENT", _ => "" } }
-/// Deux mesures l'une sur l'autre : les chiffres touchent le bord de l'ecran rond.
+/// Presentation par defaut : deux mesures cote a cote, une jauge par moitie d'ecran.
 pub fn duo(a: Source, b: Source, colors: [Rgb; 2], text: Rgb) -> Vec<Item> {
+    let dim = |k: f32| text.map(|v| (v as f32 * k) as u8);
+    let mut v = vec![Item { source: Source::Line, size: 74.0, y: 121.0, thick: 2.0, color: dim(0.14), ..Default::default() }];
+    for (s, color, shape, x) in [(a, colors[0], Shape::Left, 68.0), (b, colors[1], Shape::Right, 172.0)] {
+        v.push(Item { source: s, gauge: true, shape, size: 228.0, thick: 12.0, color, ..Default::default() });
+        v.push(Item { source: s, x: x + 4.0, y: 112.7, size: 60.0, color: text, ..Default::default() });
+        v.push(Item { source: Source::Text, x, y: 155.0, size: 20.0, color: dim(0.7), text: name(s).into(), ..Default::default() });
+    }
+    v
+}
+/// Deux mesures l'une sur l'autre : les chiffres touchent le bord de l'ecran rond.
+pub fn big(a: Source, b: Source, colors: [Rgb; 2], text: Rgb) -> Vec<Item> {
     let mut v = vec![];
     // La jauge entoure toute la dalle, il n'y a de place que pour celle de la premiere mesure.
     v.push(Item { source: a, gauge: true, size: 239.0, color: colors[0], ..Default::default() });
     for (s, y, ly) in [(a, 69.4, 108.5), (b, 170.6, 131.5)] {
-        v.push(Item { source: s, y, size: 137.0, color: text, ..Default::default() });
+        v.push(Item { source: s, unit: false, y, size: 137.0, color: text, ..Default::default() });
         v.push(Item { source: Source::Text, x: 25.0, y: ly, size: 18.0, color: text, text: name(s).into(), ..Default::default() });
     }
     v
@@ -44,7 +59,7 @@ pub fn duo(a: Source, b: Source, colors: [Rgb; 2], text: Rgb) -> Vec<Item> {
 pub fn single(a: Source, color: Rgb, text: Rgb) -> Vec<Item> {
     vec![
         Item { source: a, gauge: true, size: 239.0, color, ..Default::default() },
-        Item { source: a, y: 108.0, size: 187.0, color: text, ..Default::default() },
+        Item { source: a, unit: false, y: 108.0, size: 187.0, color: text, ..Default::default() },
         Item { source: Source::Text, y: 206.0, size: 25.0, color: text, text: name(a).into(), ..Default::default() },
     ]
 }
@@ -63,6 +78,7 @@ impl Config {
         self.screen.items.truncate(24);
         for i in &mut self.screen.items {
             let fix = |v: f32, lo: f32, hi: f32, or: f32| if v.is_finite() { v.clamp(lo, hi) } else { or };
+            i.thick = fix(i.thick, 1.0, 60.0, 5.0);
             (i.x, i.y, i.size) = (fix(i.x, 0.0, 240.0, 120.0), fix(i.y, 0.0, 240.0, 120.0), fix(i.size, 8.0, 400.0, 60.0));
             i.text = i.text.chars().filter(|c| !c.is_control()).take(24).collect();
         }

@@ -8,7 +8,7 @@ const ALARM = {
   fan: 'Les ventilateurs du radiateur semblent arrêtés. Vérifiez qu\'un câble ne les bloque pas.',
   disobeys: 'Le Kraken n\'applique pas la vitesse demandée. Fermez les autres logiciels de refroidissement, puis relancez Givre.',
 };
-const SRC = { cpu: 'Processeur', gpu: 'Carte graphique', liquid: 'Liquide', pump: 'Pompe', fan: 'Ventilateurs', clock: 'Heure', text: 'Texte' };
+const SRC = { cpu: 'Processeur', gpu: 'Carte graphique', liquid: 'Liquide', pump: 'Pompe', fan: 'Ventilateurs', clock: 'Heure', text: 'Texte', line: 'Trait' };
 let cfg, snap, live, ch = 'pump', drag = -1, shown, anim = 0, W = 0, H = 0;
 const STEPS = [20, 25, 30, 35, 40, 45, 50, 55, 60], M = { l: 40, r: 14, t: 26, b: 28 };
 const X = t => M.l + (t - 20) / 40 * (W - M.l - M.r), Y = v => M.t + (1 - v / 100) * (H - M.t - M.b);
@@ -95,7 +95,7 @@ function hits() {
   if (rects.length !== items().length) return;
   if (grab?.gx) el('line', { class: 'guide', x1: 120, x2: 120, y1: 0, y2: 240 }, s); if (grab?.gy) el('line', { class: 'guide', y1: 120, y2: 120, x1: 0, x2: 240 }, s);
   items().forEach((i, n) => {
-    const [x, y, X, Y] = rects[n], e = i.gauge ? el('circle', { class: 'it ring', cx: i.x, cy: i.y, r: Math.max(1, i.size / 2 - 3) }, s) : el('rect', { class: 'it', x: x - 2, y: y - 2, width: X - x + 4, height: Y - y + 4 }, s);
+    const [x, y, X, Y] = rects[n], e = i.gauge ? el('circle', { class: 'it ring', cx: i.x, cy: i.y, r: Math.max(1, i.size / 2 - i.thick / 2) }, s) : el('rect', { class: 'it', x: x - 2, y: y - 2, width: X - x + 4, height: Y - y + 4 }, s);
     e.setAttribute('tabindex', 0); e.setAttribute('role', 'button'); e.setAttribute('aria-label', label(i)); e.dataset.n = n;
   });
   if (sel < 0) return;
@@ -109,7 +109,8 @@ function panel() {
   const i = items()[sel]; $('none').hidden = items().length > 0; $('props').hidden = !i;
   $('list').replaceChildren(...items().map((i, n) => { const b = document.createElement('button'), d = document.createElement('i'); b.className = 'btn'; d.style.background = hex(i.color); b.append(d, label(i)); b.setAttribute('aria-pressed', n === sel); b.onclick = () => pick(n); return b; }));
   if (!i) return;
-  $('r-text').hidden = i.gauge || i.source !== 'text'; $('r-src').hidden = !i.gauge;
+  $('r-text').hidden = i.gauge || i.source !== 'text'; $('r-src').hidden = $('r-shape').hidden = !i.gauge; $('r-thick').hidden = !i.gauge && i.source !== 'line'; $('r-unit').hidden = i.gauge || !['cpu', 'gpu', 'liquid'].includes(i.source);
+  $('i-shape').value = i.shape; $('i-thick').value = i.thick; $('i-thick-o').textContent = Math.round(i.thick); $('i-unit').checked = i.unit;
   if ($('i-text').value !== i.text) $('i-text').value = i.text; $('i-src').value = i.source; $('i-size').value = i.size; $('i-size-o').textContent = Math.round(i.size); $('i-color').value = hex(i.color);
 }
 function pick(n) { sel = n; panel(); hits(); }
@@ -140,15 +141,18 @@ $('hits').onkeydown = e => {
   if (m) { keep(); i.x = Math.max(0, Math.min(240, i.x + m[0])); i.y = Math.max(0, Math.min(240, i.y + m[1])); } else if (e.key === '+' || e.key === '-') { keep(); size(i.size + (e.key === '+' ? n : -n)); } else if (e.key === 'Delete') return $('del').click(); else return;
   e.preventDefault(); changed();
 };
-const ADD = [['cpu'], ['gpu'], ['liquid'], ['pump'], ['fan'], ['clock'], ['text'], ['cpu', true]];
+const ADD = [['cpu'], ['gpu'], ['liquid'], ['pump'], ['fan'], ['clock'], ['text'], ['line'], ['cpu', true]];
 for (const [source, gauge = false] of ADD) {
   const b = document.createElement('button'); b.className = 'btn'; b.textContent = gauge ? 'Jauge' : SRC[source];
-  b.onclick = () => { if (items().length >= 24) return toast('24 éléments au maximum.'); keep(); items().push({ source, gauge, x: 120, y: 120, size: gauge ? 200 : source === 'text' ? 40 : 80, color: gauge ? [143, 224, 240] : [255, 255, 255], text: source === 'text' ? 'Texte' : '' }); sel = items().length - 1; changed(); if (source === 'text') { $('i-text').focus(); $('i-text').select(); } };
+  b.onclick = () => { if (items().length >= 24) return toast('24 éléments au maximum.'); keep(); items().push({ source, gauge, shape: 'full', thick: gauge ? 12 : 2, unit: true, x: 120, y: 120, size: gauge ? 200 : source === 'text' ? 40 : 80, color: gauge ? [143, 224, 240] : [255, 255, 255], text: source === 'text' ? 'Texte' : '' }); sel = items().length - 1; changed(); if (source === 'text') { $('i-text').focus(); $('i-text').select(); } };
   $('add').append(b);
 }
 for (const k of ['cpu', 'gpu', 'liquid', 'pump', 'fan']) $('i-src').add(new Option(SRC[k], k));
 $('i-src').onchange = e => { keep(); items()[sel].source = e.target.value; changed(); };
-$('i-text').onfocus = $('i-size').onpointerdown = $('i-color').onclick = $('back').onclick = keep;
+$('i-shape').onchange = e => { keep(); items()[sel].shape = e.target.value; changed(); };
+$('i-unit').onchange = e => { keep(); items()[sel].unit = e.target.checked; changed(); };
+$('i-thick').oninput = e => { items()[sel].thick = +e.target.value; changed(); };
+$('i-thick').onpointerdown = $('i-text').onfocus = $('i-size').onpointerdown = $('i-color').onclick = $('back').onclick = keep;
 $('i-text').oninput = e => { items()[sel].text = e.target.value; changed(); };
 $('i-size').oninput = e => { size(+e.target.value); changed(); };
 $('i-color').oninput = e => { items()[sel].color = rgb(e.target.value); changed(); };
@@ -157,7 +161,7 @@ $('max').onclick = async () => { keep(); const i = items()[sel]; size(Math.floor
 $('center').onclick = () => { keep(); const i = items()[sel]; i.x = i.y = 120; changed(); };
 $('front').onclick = () => { keep(); items().push(...items().splice(sel, 1)); sel = items().length - 1; changed(); };
 $('del').onclick = () => { if (sel < 0) return; keep(); items().splice(sel, 1); sel = -1; changed(); };
-[0, 1].forEach(k => $('m' + k).onclick = () => { keep(); cfg.screen.items = structuredClone(snap.screens[k]); sel = -1; changed(); });
+[0, 1, 2].forEach(k => $('m' + k).onclick = () => { keep(); cfg.screen.items = structuredClone(snap.screens[k]); sel = -1; changed(); });
 function undo() { const p = past.pop(); if (!p) return; cfg.screen = JSON.parse(p); sel = -1; $('undo').disabled = !past.length; screenUi(); changed(); }
 $('undo').onclick = undo;
 document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'z' && !$('p-edit').hidden && e.target.id !== 'i-text') { e.preventDefault(); undo(); } });
