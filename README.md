@@ -1,4 +1,4 @@
-![Givre : pompe, ventilateurs et écran de votre watercooling Kraken](docs/banniere.png)
+![Givre : pompe, ventilateurs et écran de votre watercooling Kraken](docs/banniere.jpg)
 
 # Givre
 
