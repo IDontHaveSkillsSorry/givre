@@ -3,6 +3,7 @@
 <body>
 <header class="bar" data-tauri-drag-region>
   <span class="brand" data-tauri-drag-region>Givre</span><span id="link" role="status"></span><div class="grow" data-tauri-drag-region></div>
+  <div class="seg" id="page" role="group" aria-label="Page"><button data-v="cool">Refroidissement</button><button data-v="edit">Écran</button></div>
   <div class="menu-wrap">
     <button class="btn square ic" id="settings-btn" aria-label="Réglages" aria-expanded="false" aria-controls="settings">&#xE713;</button>
     <div class="pop" id="settings" hidden>
@@ -18,14 +19,15 @@
   <button class="win ic" id="min" aria-label="Réduire">&#xE921;</button><button class="win ic" id="close" aria-label="Fermer la fenêtre">&#xE8BB;</button>
 </header>
 <div id="alarm" role="alert" hidden></div>
-<main>
+<main id="p-cool">
   <section class="lcd" aria-label="Écran du Kraken">
     <div class="glass"><canvas id="lcd" width="240" height="240"></canvas></div>
-    <div class="seg" id="view" role="group" aria-label="Affichage"><button data-v="duo">Double</button><button data-v="single">Simple</button><button data-v="native">D'origine</button></div>
-    <div class="row" id="sources"><select id="first" aria-label="Première mesure"></select><select id="second" aria-label="Deuxième mesure"></select></div>
-    <div class="row" id="colors"><label>Couleurs</label><input type="color" id="c0" aria-label="Première couleur"><input type="color" id="c1" aria-label="Deuxième couleur"><button class="btn" id="turn"><span class="ic" aria-hidden="true">&#xE7AD;</span>Pivoter</button></div>
+    <div class="seg" id="view" role="group" aria-label="Affichage"><button data-v="custom">Personnalisé</button><button data-v="native">D'origine</button></div>
+    <button class="btn" id="edit">Modifier l'écran</button>
     <div class="row"><label for="bri">Luminosité</label><input type="range" id="bri" min="0" max="100"><output id="bri-o"></output></div>
+    <button class="btn" id="turn"><span class="ic" aria-hidden="true">&#xE7AD;</span>Pivoter l'écran</button>
     <p class="note" id="screen-note"></p>
+    <button class="btn" id="cpu-on" hidden>Activer la température CPU</button>
   </section>
   <section class="cool">
     <div class="read">
@@ -40,6 +42,24 @@
     </div>
     <svg id="plot" role="group" aria-label="Vitesse selon la température du liquide"></svg>
     <p class="note" id="hint"></p>
+  </section>
+</main>
+<main id="p-edit" hidden>
+  <section class="stage-wrap">
+    <div class="stage"><canvas id="big" width="240" height="240"></canvas><svg id="hits" viewBox="0 0 240 240" role="group" aria-label="Éléments de l'écran"></svg></div>
+    <p class="note">Glissez pour déplacer. Tirez un coin ou tournez la molette pour changer la taille.</p>
+  </section>
+  <section class="side">
+    <h2>Ajouter</h2><div class="chips" id="add"></div>
+    <h2>Sur l'écran</h2><div class="chips" id="list"></div><p class="note" id="none">L'écran est vide. Ajoutez un élément ci-dessus.</p>
+    <div id="props">
+      <div class="row" id="r-text"><label for="i-text">Texte</label><input type="text" id="i-text" maxlength="24"></div>
+      <div class="row" id="r-src"><label for="i-src">Mesure suivie</label><select id="i-src"></select></div>
+      <div class="row"><label for="i-size">Taille</label><input type="range" id="i-size" min="8" max="400"><output id="i-size-o"></output><button class="btn" id="max">Au maximum</button></div>
+      <div class="row"><label for="i-color">Couleur</label><input type="color" id="i-color"><button class="btn" id="center">Centrer</button><button class="btn" id="front">Premier plan</button><button class="btn" id="del">Supprimer</button></div>
+    </div>
+    <div class="grow"></div>
+    <div class="row foot"><label for="back">Fond</label><input type="color" id="back"><button class="btn" id="m0">Modèle double</button><button class="btn" id="m1">Modèle simple</button><button class="btn" id="undo" disabled>Annuler</button></div>
   </section>
 </main>
 <div id="toast" role="status" hidden></div>

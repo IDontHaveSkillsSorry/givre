@@ -10,7 +10,7 @@ Une alternative légère à NZXT CAM pour gérer un watercooling Kraken sous Win
 
 - Températures du liquide, du processeur et de la carte graphique, vitesses de la pompe et des ventilateurs.
 - Courbes séparées pour la pompe et les ventilateurs, selon la température du liquide.
-- Écran du Kraken : deux mesures, une mesure, ou l'affichage d'origine, avec vos couleurs.
+- Éditeur d'écran libre : températures, vitesses, heure, texte et jauges, où vous voulez, à la taille et dans la couleur que vous voulez.
 - Reprise des réglages de NZXT CAM au premier lancement. Ses fichiers sont lus, jamais modifiés.
 - Aucun compte, aucune publicité, aucune connexion à Internet.
 
@@ -30,7 +30,7 @@ Givre ne reprend pas : les GIF et images sur l'écran, l'éclairage RGB, l'overl
 
 | Modèle | Pompe et ventilateurs | Écran |
 |---|---|---|
-| Kraken 2023 (`1E71:300E`), micrologiciel 2.x | @@ETAT@@ | @@ETAT@@ |
+| Kraken 2023 (`1E71:300E`), micrologiciel 2.x | Essayé en vrai | Essayé en vrai |
 | Kraken Elite 2023, Elite 2024, Plus 2024 | Même protocole, non essayé | Affichage d'origine |
 
 Température du processeur : Ryzen seulement, avec [PawnIO](https://pawnio.eu/) et les droits administrateur. Température graphique : cartes NVIDIA.
@@ -52,7 +52,7 @@ cargo test
 cargo build --release
 ```
 
-Pour lire la température du processeur, placez avant la compilation `AMDFamily17.bin`, issu de [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules/releases), dans `src`.
+Le module `src/AMDFamily17.bin` vient de [PawnIO.Modules 0.2.12](https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.12). Sans ce fichier, Givre se compile aussi, mais ne lit pas la température du processeur.
 
 ## Licence
 

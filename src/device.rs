@@ -44,6 +44,8 @@ pub fn cam_is_running() -> bool {
     }
 }
 
+use std::time::{Duration, Instant};
+
 struct Usb { file: Handle, h: Handle }
 unsafe impl Send for Usb {}
 impl Drop for Usb { fn drop(&mut self) { unsafe { WinUsb_Free(self.h); CloseHandle(self.file); } } }
@@ -85,21 +87,27 @@ impl Cooler {
         c.firmware = [m[0x11], m[0x12], m[0x13]];
         Ok(c)
     }
-    fn write(&self, d: &[u8]) -> Res<()> {
+    fn put(&self, d: &[u8]) -> Res<()> {
         let mut b = [0u8; 64];
         b[..d.len()].copy_from_slice(d);
-        self.hid.write(&b).map(|_| ()).map_err(|_| "Le Kraken ne répond plus.".to_string())
+        self.hid.write(&b).map(|_| ()).map_err(|_| "Le Kraken ne répond plus".to_string())
     }
+    /// Commande sans reponse attendue. L'appareil perd une commande qui suit la precedente de trop pres,
+    /// une courbe de pompe comprise : la pause est donc obligatoire.
+    fn write(&self, d: &[u8]) -> Res<()> { self.put(d)?; std::thread::sleep(Duration::from_millis(60)); Ok(()) }
+    /// Commande avec reponse, renvoyee si elle s'est perdue. Les mesures envoyees d'office par l'appareil sont ignorees.
     fn ask(&self, d: &[u8], want: [u8; 2]) -> Res<[u8; 64]> {
         let mut b = [0u8; 64];
-        while self.hid.read_timeout(&mut b, 0).map_err(|_| "Le Kraken ne répond plus.")? > 0 {}
-        self.write(d)?;
-        for _ in 0..12 {
-            let n = self.hid.read_timeout(&mut b, 400).map_err(|_| "Le Kraken ne répond plus.")?;
-            if n == 0 { break; }
-            if b[..2] == want { return Ok(b); }
+        for _ in 0..3 {
+            while self.hid.read_timeout(&mut b, 0).map_err(|_| "Le Kraken ne répond plus")? > 0 {}
+            self.put(d)?;
+            let end = Instant::now() + Duration::from_millis(400);
+            while let Some(left) = end.checked_duration_since(Instant::now()) {
+                let n = self.hid.read_timeout(&mut b, left.as_millis() as i32).map_err(|_| "Le Kraken ne répond plus")?;
+                if n > 0 && b[..2] == want { return Ok(b); }
+            }
         }
-        Err("Le Kraken ne répond pas.".into())
+        Err("Le Kraken ne répond pas".into())
     }
     /// Lecture seule.
     pub fn status(&self) -> Res<Status> { Status::parse(&self.ask(&[0x74, 1], [0x75, 1])?).ok_or("Réponse du Kraken illisible.".into()) }
@@ -107,7 +115,6 @@ impl Cooler {
     /// Les courbes passent toujours par `packet`, qui impose les minimums de securite.
     pub fn curves(&self, pump: &Curve, fan: &Curve) -> Res<()> {
         self.write(&packet(Channel::Pump, pump))?;
-        std::thread::sleep(std::time::Duration::from_millis(60));
         self.write(&packet(Channel::Fan, fan))
     }
     pub fn full(&self) -> Res<()> { self.curves(&[100; 9], &[100; 9]) }
@@ -133,4 +140,91 @@ impl Cooler {
         self.fresh = false;
         Ok(())
     }
+}
+
+/// Essai sur l'appareil : uniquement vers des vitesses plus elevees, puis retour aux courbes de l'utilisateur.
+#[cfg(test)] #[test] #[ignore]
+fn live_cooling() {
+    let wait = |s| std::thread::sleep(std::time::Duration::from_secs(s));
+    let (cfg, _) = crate::config::read_cam().unwrap();
+    assert!(!cam_is_running());
+    let c = Cooler::open().unwrap();
+    println!("{} {:?} depart {:?}", c.name, c.firmware, c.status().unwrap());
+    c.start().unwrap();
+    c.curves(&cfg.pump, &cfg.fan).unwrap(); wait(4);
+    let same = c.status(); println!("memes courbes {same:?}");
+    c.curves(&[85; 9], &[80; 9]).unwrap(); wait(6);
+    let up = c.status(); println!("85 / 80 {up:?}");
+    let back = c.curves(&cfg.pump, &cfg.fan); wait(6);
+    back.unwrap();
+    let end = c.status(); println!("retour {end:?}");
+    let t = |s: &Res<Status>| s.as_ref().map(|s| (s.pump_duty, s.fan_duty)).unwrap();
+    assert_eq!((t(&same), t(&up), t(&end)), ((70, 63), (85, 80), (70, 63)));
+}
+#[cfg(test)] #[test] #[ignore]
+fn live_screen() {
+    let (cfg, _) = crate::config::read_cam().unwrap();
+    let mut c = Cooler::open().unwrap();
+    let p = crate::screen::Painter::new();
+    let t = std::time::Instant::now();
+    for i in 0..10 { c.image(&crate::screen::rotate(&p.draw(&cfg.screen, &crate::screen::Values { cpu: Some(40.0 + i as f32), gpu: Some(38.0), ..Default::default() }), cfg.screen.rotation)).unwrap(); }
+    println!("10 images en {:?}", t.elapsed());
+    println!("{:?}", c.status());
+}
+#[cfg(test)] #[test] #[ignore]
+fn live_native() { let mut c = Cooler::open().unwrap(); c.brightness(80, 1).unwrap(); c.native().unwrap(); println!("{:?}", c.status()); }
+/// Reproduit l'enchainement exact de l'application apres l'acceptation.
+#[cfg(test)] #[test] #[ignore]
+fn live_first_image() {
+    let (cfg, _) = crate::config::read_cam().unwrap();
+    let p = crate::screen::Painter::new();
+    let mut bad = 0;
+    for n in 0..4 {
+        let mut c = Cooler::open().unwrap();
+        c.status().unwrap(); c.start().unwrap(); c.curves(&cfg.pump, &cfg.fan).unwrap();
+        let t = std::time::Instant::now();
+        let b = c.brightness(cfg.screen.brightness, 0);
+        let f = p.draw(&cfg.screen, &crate::screen::Values { cpu: Some(40.0 + n as f32), gpu: Some(38.0), ..Default::default() });
+        let i = c.image(&crate::screen::rotate(&f, cfg.screen.rotation));
+        println!("{n} luminosite {b:?} image {i:?} {:?}", t.elapsed());
+        bad += (b.is_err() || i.is_err()) as u32;
+    }
+    assert_eq!(bad, 0);
+}
+/// Un envoi coupe en route (application fermee de force) ne doit pas bloquer le suivant.
+#[cfg(test)] #[test] #[ignore]
+fn live_interrupted_image() {
+    let (cfg, _) = crate::config::read_cam().unwrap();
+    let f = crate::screen::rotate(&crate::screen::Painter::new().draw(&cfg.screen, &Default::default()), cfg.screen.rotation);
+    let mut bad = 0;
+    for cut in 0..3 {
+        {
+            let mut c = Cooler::open().unwrap();
+            c.image(&f).unwrap();
+            c.ask(&[0x36, 1, 0, 1, 6], [0x37, 1]).unwrap();
+            let mut head = vec![0x12, 0xFA, 0x01, 0xE8, 0xAB, 0xCD, 0xEF, 0x98, 0x76, 0x54, 0x32, 0x10, 6, 0, 0, 0];
+            head.extend((f.len() as u32).to_le_bytes());
+            if cut > 0 { c.usb.as_ref().unwrap().write(&head).unwrap(); }
+            if cut > 1 { c.usb.as_ref().unwrap().write(&f[..51200]).unwrap(); }
+        }
+        let mut c = Cooler::open().unwrap();
+        for k in 0..3 { let r = c.image(&f); println!("coupure {cut} essai {k} {r:?}"); if k == 0 && r.is_err() { bad += 1 } }
+    }
+    assert_eq!(bad, 0);
+}
+/// Changer luminosite, orientation ou affichage juste avant une image ne doit pas la faire echouer.
+#[cfg(test)] #[test] #[ignore]
+fn live_image_after_changes() {
+    let (cfg, _) = crate::config::read_cam().unwrap();
+    let f = crate::screen::rotate(&crate::screen::Painter::new().draw(&cfg.screen, &Default::default()), cfg.screen.rotation);
+    let mut bad = 0;
+    for _ in 0..5 { for (name, bri, turn, native) in [("luminosite", 50, 0, false), ("retour", 100, 0, false), ("orientation", 100, 1, false), ("retour", 100, 0, false), ("origine", 100, 0, true), ("origine puis luminosite", 60, 0, true), ("fin", 100, 0, false)] {
+        let mut c = Cooler::open().unwrap();
+        c.start().unwrap(); c.curves(&cfg.pump, &cfg.fan).unwrap();
+        if native { println!("natif {:?}", c.native()); }
+        c.brightness(bri, turn).unwrap();
+        let t = std::time::Instant::now();
+        let r = c.image(&f); println!("{name} {r:?} {:?}", t.elapsed()); bad += r.is_err() as u32;
+    } }
+    assert_eq!(bad, 0);
 }

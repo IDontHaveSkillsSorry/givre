@@ -15,6 +15,9 @@ extern "system" {
 }
 #[link(name = "shell32")]
 extern "system" { fn IsUserAnAdmin() -> i32; }
+#[link(name = "kernel32")]
+extern "system" { fn GetLocalTime(t: *mut [u16; 8]); }
+pub fn clock() -> String { let mut t = [0u16; 8]; unsafe { GetLocalTime(&mut t) }; format!("{:02}:{:02}", t[4], t[5]) }
 pub fn is_admin() -> bool { unsafe { IsUserAnAdmin() != 0 } }
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 unsafe fn lib(name: &str, flags: u32) -> Option<Handle> { let m = LoadLibraryExW(wide(name).as_ptr(), std::ptr::null_mut(), flags); (!m.is_null()).then_some(m) }

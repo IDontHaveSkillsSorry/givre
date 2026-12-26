@@ -1,12 +1,6 @@
 'use strict';
 const T = window.__TAURI__, $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
-const call = (c, a) => T ? T.core.invoke(c, a) : Promise.resolve(demo(c, a));
-// Valeurs d'exemple, uniquement hors de l'application.
-function demo(c, a) {
-  const live = { link: 'ok', message: '', model: 'Kraken 2023', status: { liquid: 31.4, pumpRpm: 2010, pumpDuty: 70, fanRpm: 1180, fanDuty: 63 }, cpu: 47, gpu: 38, cpuNote: '', screenNote: '', alarm: null };
-  if (c === 'snapshot') return { config: { accepted: !location.hash, pump: [70, 70, 70, 70, 80, 85, 90, 95, 100], fan: [63, 63, 63, 63, 63, 79, 88, 96, 100], screen: { view: 'duo', first: 'cpu', second: 'gpu', colors: [[107, 0, 222], [214, 0, 191]], background: [0, 0, 0], text: [255, 255, 255], brightness: 80, rotation: 1 } }, live, autostart: false, admin: true, imported: [], presets: [[[60, 60, 60, 65, 70, 80, 90, 95, 100], [30, 30, 35, 40, 50, 65, 80, 95, 100]], [[70, 70, 70, 70, 80, 85, 90, 95, 100], [50, 50, 55, 60, 70, 80, 90, 100, 100]]], floors: [60, 30], version: '0.1.0' };
-  return c === 'live' ? live : c === 'update' ? a.config : c === 'import' ? [] : null;
-}
+const call = (c, a) => T.core.invoke(c, a);
 const ALARM = {
   hot: 'Le liquide est trop chaud. Pompe et ventilateurs tournent à fond. Fermez vos jeux et vérifiez le radiateur.',
   pump: 'La pompe semble arrêtée. Enregistrez votre travail, éteignez le PC et vérifiez ses branchements.',
@@ -14,7 +8,7 @@ const ALARM = {
   fan: 'Les ventilateurs du radiateur semblent arrêtés. Vérifiez qu\'un câble ne les bloque pas.',
   disobeys: 'Le Kraken n\'applique pas la vitesse demandée. Fermez les autres logiciels de refroidissement, puis relancez Givre.',
 };
-const SRC = { cpu: 'CPU', gpu: 'GPU', liquid: 'Liquide' };
+const SRC = { cpu: 'Processeur', gpu: 'Carte graphique', liquid: 'Liquide', pump: 'Pompe', fan: 'Ventilateurs', clock: 'Heure', text: 'Texte' };
 let cfg, snap, live, ch = 'pump', drag = -1, shown, anim = 0, W = 0, H = 0;
 const STEPS = [20, 25, 30, 35, 40, 45, 50, 55, 60], M = { l: 40, r: 14, t: 26, b: 28 };
 const X = t => M.l + (t - 20) / 40 * (W - M.l - M.r), Y = v => M.t + (1 - v / 100) * (H - M.t - M.b);
@@ -76,17 +70,102 @@ function marks() {
 }
 
 // ---------- reglages
-let timer;
-async function push(save) { clearTimeout(timer); timer = setTimeout(async () => { try { const c = await call('update', { config: cfg, save }); if (drag < 0) { cfg = c; } } catch (e) { toast('Réglage non enregistré : ' + e); } }, 60); }
+let timer, rev = 0;
+// Une reponse en retard ne doit pas effacer un reglage plus recent.
+function push(save) { const r = ++rev; clearTimeout(timer); timer = setTimeout(async () => { try { const c = await call('update', { config: cfg, save }); if (r === rev && drag < 0 && !grab) cfg = c; } catch (e) { toast('Réglage non enregistré : ' + e); } }, 60); }
 function screenUi() {
   const s = cfg.screen; for (const b of $('view').children) b.setAttribute('aria-pressed', b.dataset.v === s.view);
-  $('first').value = s.first; $('second').value = s.second; $('second').hidden = $('c1').hidden = s.view !== 'duo'; $('sources').hidden = $('colors').hidden = s.view === 'native';
-  $('c0').value = hex(s.colors[0]); $('c1').value = hex(s.colors[1]); $('bri').value = s.brightness; $('bri-o').textContent = s.brightness + ' %';
+  $('bri').value = s.brightness; $('bri-o').textContent = s.brightness + ' %'; $('back').value = hex(s.background);
 }
-for (const id of ['first', 'second']) { for (const k in SRC) $(id).add(new Option(SRC[k], k)); $(id).onchange = e => { cfg.screen[id] = e.target.value; push(true); }; }
 $('view').onclick = e => { const v = e.target.dataset.v; if (v) { cfg.screen.view = v; screenUi(); push(true); } };
-[0, 1].forEach(i => { $('c' + i).oninput = e => { cfg.screen.colors[i] = rgb(e.target.value); push(true); }; });
 $('turn').onclick = () => { cfg.screen.rotation = (cfg.screen.rotation + 1) % 4; push(true); toast('Écran du Kraken pivoté d\'un quart de tour. L\'aperçu reste droit.'); };
+
+// ---------- editeur d'ecran
+let sel = -1, grab = null, busy = false, again = false, rects = [];
+const items = () => cfg.screen.items, past = [];
+const keep = () => { past.push(JSON.stringify(cfg.screen)); if (past.length > 50) past.shift(); $('undo').disabled = false; };
+const label = i => i.gauge ? 'Jauge ' + SRC[i.source].toLowerCase() : i.source === 'text' ? '« ' + i.text + ' »' : SRC[i.source];
+async function render() {
+  if (busy) { again = true; return; } busy = true;
+  try { const [f, r] = await Promise.all([call('preview', { screen: cfg.screen }), call('boxes', { screen: cfg.screen })]); blit('big', f); rects = r; hits(); } catch (e) { toast('' + e); }
+  busy = false; if (again) { again = false; render(); }
+}
+function hits() {
+  const s = $('hits'), focus = s.contains(document.activeElement); s.replaceChildren();
+  if (rects.length !== items().length) return;
+  if (grab?.gx) el('line', { class: 'guide', x1: 120, x2: 120, y1: 0, y2: 240 }, s); if (grab?.gy) el('line', { class: 'guide', y1: 120, y2: 120, x1: 0, x2: 240 }, s);
+  items().forEach((i, n) => {
+    const [x, y, X, Y] = rects[n], e = i.gauge ? el('circle', { class: 'it ring', cx: i.x, cy: i.y, r: Math.max(1, i.size / 2 - 3) }, s) : el('rect', { class: 'it', x: x - 2, y: y - 2, width: X - x + 4, height: Y - y + 4 }, s);
+    e.setAttribute('tabindex', 0); e.setAttribute('role', 'button'); e.setAttribute('aria-label', label(i)); e.dataset.n = n;
+  });
+  if (sel < 0) return;
+  const [x, y, X, Y] = rects[sel]; el('rect', { class: 'sel', x: x - 2, y: y - 2, width: X - x + 4, height: Y - y + 4 }, s);
+  // Les poignees restent accessibles meme quand l'element deborde de l'ecran.
+  const c = v => Math.max(-4, Math.min(244, v));
+  for (const [a, b] of [[x, y], [X, y], [x, Y], [X, Y]]) el('circle', { class: 'grip', cx: c(a), cy: c(b), r: 4.5 }, s);
+  if (focus) s.querySelector(`[data-n="${sel}"]`)?.focus();
+}
+function panel() {
+  const i = items()[sel]; $('none').hidden = items().length > 0; $('props').hidden = !i;
+  $('list').replaceChildren(...items().map((i, n) => { const b = document.createElement('button'), d = document.createElement('i'); b.className = 'btn'; d.style.background = hex(i.color); b.append(d, label(i)); b.setAttribute('aria-pressed', n === sel); b.onclick = () => pick(n); return b; }));
+  if (!i) return;
+  $('r-text').hidden = i.gauge || i.source !== 'text'; $('r-src').hidden = !i.gauge;
+  if ($('i-text').value !== i.text) $('i-text').value = i.text; $('i-src').value = i.source; $('i-size').value = i.size; $('i-size-o').textContent = Math.round(i.size); $('i-color').value = hex(i.color);
+}
+function pick(n) { sel = n; panel(); hits(); }
+function changed(save = true) { panel(); render(); if (save) push(true); }
+const size = v => { items()[sel].size = Math.max(8, Math.min(400, v)); };
+const pos = e => { const r = $('hits').getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 240, (e.clientY - r.top) / r.height * 240]; };
+$('hits').onpointerdown = e => {
+  const t = e.target, grip = t.classList.contains('grip');
+  if (!grip && t.dataset.n == null) return pick(-1);
+  if (!grip) { pick(+t.dataset.n); $('hits').querySelector(`[data-n="${sel}"]`).focus(); }
+  const [x, y] = pos(e), i = items()[sel]; e.preventDefault();
+  grab = { grip, dx: i.x - x, dy: i.y - y, d: Math.max(4, Math.hypot(x - i.x, y - i.y)), size: i.size, moved: false }; $('hits').setPointerCapture(e.pointerId);
+};
+$('hits').onpointermove = e => {
+  if (!grab) return; const [x, y] = pos(e), i = items()[sel];
+  if (!grab.moved) { if (!e.movementX && !e.movementY) return; keep(); grab.moved = true; }
+  if (grab.grip) size(grab.size * Math.hypot(x - i.x, y - i.y) / grab.d);
+  else { // Aimante au centre ; la touche Alt le desactive.
+    const snap = v => !e.altKey && Math.abs(v - 120) < 3 ? 120 : Math.max(0, Math.min(240, v)); i.x = snap(x + grab.dx); i.y = snap(y + grab.dy); grab.gx = i.x === 120; grab.gy = i.y === 120; }
+  changed(false);
+};
+$('hits').onpointerup = $('hits').onpointercancel = () => { if (!grab) return; const m = grab.moved; grab = null; hits(); if (m) push(true); };
+let wheel = 0;
+$('hits').addEventListener('wheel', e => { if (sel < 0) return; e.preventDefault(); if (Date.now() - wheel > 600) keep(); wheel = Date.now(); size(items()[sel].size * (e.deltaY < 0 ? 1.04 : 1 / 1.04)); changed(); }, { passive: false });
+$('hits').addEventListener('focusin', e => { const n = e.target.dataset.n; if (n != null && +n !== sel) pick(+n); });
+$('hits').onkeydown = e => {
+  const i = items()[sel], n = e.shiftKey ? 10 : 1, m = { ArrowLeft: [-n, 0], ArrowRight: [n, 0], ArrowUp: [0, -n], ArrowDown: [0, n] }[e.key]; if (!i) return;
+  if (m) { keep(); i.x = Math.max(0, Math.min(240, i.x + m[0])); i.y = Math.max(0, Math.min(240, i.y + m[1])); } else if (e.key === '+' || e.key === '-') { keep(); size(i.size + (e.key === '+' ? n : -n)); } else if (e.key === 'Delete') return $('del').click(); else return;
+  e.preventDefault(); changed();
+};
+const ADD = [['cpu'], ['gpu'], ['liquid'], ['pump'], ['fan'], ['clock'], ['text'], ['cpu', true]];
+for (const [source, gauge = false] of ADD) {
+  const b = document.createElement('button'); b.className = 'btn'; b.textContent = gauge ? 'Jauge' : SRC[source];
+  b.onclick = () => { if (items().length >= 24) return toast('24 éléments au maximum.'); keep(); items().push({ source, gauge, x: 120, y: 120, size: gauge ? 200 : source === 'text' ? 40 : 80, color: gauge ? [143, 224, 240] : [255, 255, 255], text: source === 'text' ? 'Texte' : '' }); sel = items().length - 1; changed(); if (source === 'text') { $('i-text').focus(); $('i-text').select(); } };
+  $('add').append(b);
+}
+for (const k of ['cpu', 'gpu', 'liquid', 'pump', 'fan']) $('i-src').add(new Option(SRC[k], k));
+$('i-src').onchange = e => { keep(); items()[sel].source = e.target.value; changed(); };
+$('i-text').onfocus = $('i-size').onpointerdown = $('i-color').onclick = $('back').onclick = keep;
+$('i-text').oninput = e => { items()[sel].text = e.target.value; changed(); };
+$('i-size').oninput = e => { size(+e.target.value); changed(); };
+$('i-color').oninput = e => { items()[sel].color = rgb(e.target.value); changed(); };
+$('back').oninput = e => { cfg.screen.background = rgb(e.target.value); changed(); };
+$('max').onclick = async () => { keep(); const i = items()[sel]; size(Math.floor(await call('fit', { item: i }))); changed(); };
+$('center').onclick = () => { keep(); const i = items()[sel]; i.x = i.y = 120; changed(); };
+$('front').onclick = () => { keep(); items().push(...items().splice(sel, 1)); sel = items().length - 1; changed(); };
+$('del').onclick = () => { if (sel < 0) return; keep(); items().splice(sel, 1); sel = -1; changed(); };
+[0, 1].forEach(k => $('m' + k).onclick = () => { keep(); cfg.screen.items = structuredClone(snap.screens[k]); sel = -1; changed(); });
+function undo() { const p = past.pop(); if (!p) return; cfg.screen = JSON.parse(p); sel = -1; $('undo').disabled = !past.length; screenUi(); changed(); }
+$('undo').onclick = undo;
+document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'z' && !$('p-edit').hidden && e.target.id !== 'i-text') { e.preventDefault(); undo(); } });
+function page(v) {
+  $('p-cool').hidden = v !== 'cool'; $('p-edit').hidden = v !== 'edit'; for (const b of $('page').children) b.setAttribute('aria-pressed', b.dataset.v === v);
+  if (v === 'edit') { if (cfg.screen.view !== 'custom') { cfg.screen.view = 'custom'; screenUi(); push(true); } panel(); render(); }
+}
+$('page').onclick = e => { if (e.target.dataset.v) page(e.target.dataset.v); }; $('edit').onclick = () => page('edit');
 $('bri').oninput = e => { cfg.screen.brightness = +e.target.value; screenUi(); push(true); };
 $('chan').onclick = e => { const v = e.target.dataset.v; if (v && v !== ch) { ch = v; const from = shown; build(); shown = from; morph(); marks(); } };
 $('preset').onclick = e => { const v = +e.target.dataset.v; if (v < 2) { cfg[ch] = [...snap.presets[v][ch === 'pump' ? 0 : 1]]; morph(); marks(); now(); push(true); } else if (v === 2) toast('Déplacez les points de la courbe pour créer votre réglage.'); };
@@ -94,8 +173,8 @@ $('settings-btn').onclick = () => { const p = $('settings'); p.hidden = !p.hidde
 document.addEventListener('pointerdown', e => { if (!e.target.closest('.menu-wrap')) { $('settings').hidden = true; $('settings-btn').setAttribute('aria-expanded', false); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('settings').hidden = true; $('settings-btn').setAttribute('aria-expanded', false); } });
 $('autostart').onclick = async e => { const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true'; b.disabled = true; try { await call('set_autostart', { on }); b.setAttribute('aria-checked', on); } catch (x) { toast('Démarrage automatique impossible : ' + x); } b.disabled = false; };
-$('import').onclick = async () => { try { const n = await call('import'); await load(); morph(); toast(n.length ? n.join(' ') : 'Réglages NZXT CAM repris.'); } catch (x) { toast('' + x); } };
-$('elevate').onclick = () => call('elevate').catch(x => toast('Relance impossible : ' + x));
+$('import').onclick = async () => { try { const n = await call('import'); await load(); if ($('p-cool').hidden) { sel = -1; panel(); render(); } else morph(); toast(n.length ? n.join(' ') : 'Réglages NZXT CAM repris.'); } catch (x) { toast('' + x); } };
+$('cpu-on').onclick = $('elevate').onclick = () => call('elevate').catch(x => toast('Relance impossible : ' + x));
 $('startup').onclick = () => call('startup_settings');
 $('min').onclick = () => T?.window.getCurrentWindow().minimize(); $('close').onclick = () => T?.window.getCurrentWindow().close();
 document.addEventListener('contextmenu', e => e.preventDefault());
@@ -108,19 +187,20 @@ function paint() {
   $('pump').textContent = rpm(s?.pumpRpm); $('fan').textContent = rpm(s?.fanRpm); $('cpu').textContent = deg(live.cpu); $('gpu').textContent = deg(live.gpu);
   $('link').textContent = live.link === 'ok' ? live.model + ' connecté' : live.link === 'cam' ? 'NZXT CAM est ouvert. Quittez-le près de l\'horloge pour que Givre prenne le relais.' : live.message;
   $('alarm').hidden = !live.alarm; if (live.alarm) $('alarm').textContent = ALARM[live.alarm];
-  $('screen-note').textContent = live.screenNote; $('cpu-note').textContent = live.cpuNote; $('elevate').hidden = !/administrateur/.test(live.cpuNote);
+  $('screen-note').textContent = live.screenNote; $('cpu-note').textContent = live.cpuNote; $('elevate').hidden = $('cpu-on').hidden = !/administrateur/.test(live.cpuNote);
   $('hint').textContent = s ? `En ce moment : pompe à ${s.pumpDuty} %, ventilateurs à ${s.fanDuty} %.` : '';
   now();
 }
-async function lcd() {
-  const b = await call('frame'); if (!b) return; const d = new Uint8Array(b); if (d.length !== 115200) return;
-  const g = $('lcd').getContext('2d'), m = g.createImageData(240, 240);
-  for (let i = 0; i < 57600; i++) { const v = d[i * 2] << 8 | d[i * 2 + 1]; m.data.set([(v >> 11) * 255 / 31, (v >> 5 & 63) * 255 / 63, (v & 31) * 255 / 31, 255], i * 4); }
+function blit(id, b) {
+  const d = new Uint8Array(b); if (d.length !== 115200) return;
+  const g = $(id).getContext('2d'), m = g.createImageData(240, 240), o = m.data;
+  for (let i = 0; i < 57600; i++) { const v = d[i * 2] << 8 | d[i * 2 + 1], k = i * 4; o[k] = (v >> 11) * 8.226; o[k + 1] = (v >> 5 & 63) * 4.048; o[k + 2] = (v & 31) * 8.226; o[k + 3] = 255; }
   g.putImageData(m, 0, 0);
 }
+const lcd = async () => $('p-edit').hidden ? blit('lcd', await call('frame')) : grab || render();
 async function load() { snap = await call('snapshot'); cfg = snap.config; live = snap.live; screenUi(); marks(); }
 async function start() {
-  await load(); build(); paint(); await lcd().catch(() => {});
+  await load(); page('cool'); build(); paint(); await lcd().catch(() => {});
   $('version').textContent = snap.version; $('autostart').setAttribute('aria-checked', snap.autostart);
   if (!cfg.accepted) {
     if (snap.imported) $('imported').textContent = snap.imported.length ? 'Réglages NZXT CAM repris. ' + snap.imported.join(' ') : 'Vos réglages NZXT CAM ont été repris : courbes, écran et luminosité.';
@@ -128,7 +208,7 @@ async function start() {
     $('agree').onchange = e => $('accept').disabled = !e.target.checked;
     $('accept').onclick = () => { cfg.accepted = true; push(true); $('notice').close(); };
   }
-  new ResizeObserver(() => { if (drag < 0) build(); }).observe($('plot'));
+  new ResizeObserver(() => { if (drag < 0 && !$('p-cool').hidden) build(); }).observe($('plot'));
   await call('ready');
   setInterval(async () => { if (document.hidden) return; try { live = await call('live'); paint(); await lcd(); } catch { } }, 1000);
 }

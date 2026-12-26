@@ -25,15 +25,20 @@ use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindow, Webv
 struct Live { link: &'static str, message: String, model: String, status: Option<Status>, cpu: Option<f32>, gpu: Option<f32>, cpu_note: String, screen_note: String, alarm: Option<&'static str> }
 enum Msg { Changed, Quit }
 struct Shared { config: Mutex<Config>, live: Mutex<Live>, frame: Mutex<Vec<u8>> }
-struct App { shared: Arc<Shared>, tx: Sender<Msg>, join: Mutex<Option<std::thread::JoinHandle<()>>>, path: PathBuf, imported: Mutex<Option<Vec<String>>> }
+struct App { shared: Arc<Shared>, tx: Sender<Msg>, join: Mutex<Option<std::thread::JoinHandle<()>>>, path: PathBuf, imported: Mutex<Option<Vec<String>>>, painter: Arc<Painter> }
 
 fn alarm_key(a: Alarm) -> &'static str {
     match a { Alarm::TooHot => "hot", Alarm::PumpStopped => "pump", Alarm::Sensor => "sensor", Alarm::FanStopped => "fan", Alarm::Disobeys => "disobeys" }
 }
 
 /// Tant que l'avertissement n'est pas accepte, rien d'autre que des lectures n'est envoye.
-struct Engine { shared: Arc<Shared>, app: AppHandle, cooler: Option<Cooler>, guard: Guard, applied: Option<Config>, drawn: Vec<u8>, retry_screen: Instant, gpu: Option<temps::Gpu>, cpu: Option<temps::Cpu>, painter: Painter }
-use screen::Painter;
+struct Engine { shared: Arc<Shared>, app: AppHandle, cooler: Option<Cooler>, guard: Guard, applied: Option<Config>, drawn: Vec<u8>, retry_screen: Instant, gpu: Option<temps::Gpu>, cpu: Option<temps::Cpu>, painter: Arc<Painter> }
+use screen::{Painter, Values};
+
+fn values(l: &Live) -> Values {
+    let s = l.status;
+    Values { cpu: l.cpu, gpu: l.gpu, liquid: s.and_then(|s| s.liquid), pump: s.map(|s| s.pump_rpm as f32), fan: s.map(|s| s.fan_rpm as f32), clock: temps::clock() }
+}
 impl Engine {
     fn turn(&mut self, cfg: &Config) -> Res<Status> {
         if self.cooler.is_none() {
@@ -56,17 +61,18 @@ impl Engine {
         }
         Ok(s)
     }
-    fn screen(&mut self, cfg: &Config, s: Option<Status>) {
-        let (cpu, gpu) = { let l = self.shared.live.lock().unwrap(); (l.cpu, l.gpu) };
-        let val = |x| match x { Source::Cpu => cpu, Source::Gpu => gpu, Source::Liquid => s.and_then(|s| s.liquid) }.map(f32::round);
+    fn screen(&mut self, cfg: &Config) {
         let native = cfg.screen.view == View::Native;
-        let shown = if native { Screen { view: View::Single, first: Source::Liquid, ..cfg.screen.clone() } } else { cfg.screen.clone() };
-        let frame = self.painter.draw(&shown, [val(shown.first), val(shown.second)]);
+        let shown = if native { Screen { items: single(Source::Liquid, [143, 224, 240], [255; 3]), ..cfg.screen.clone() } } else { cfg.screen.clone() };
+        let frame = self.painter.draw(&shown, &values(&self.shared.live.lock().unwrap()));
         *self.shared.frame.lock().unwrap() = frame.clone();
         let Some(c) = self.cooler.as_mut().filter(|_| cfg.accepted) else { return };
         let old = self.applied.as_ref().map(|a| &a.screen);
+        let can_draw = c.can_draw();
         let mut go = || -> Res<()> {
-            if old.is_none_or(|o| (o.brightness, o.rotation) != (cfg.screen.brightness, cfg.screen.rotation)) { c.brightness(cfg.screen.brightness, cfg.screen.rotation)?; }
+            // L'image envoyee est deja tournee : l'orientation de l'appareil ne sert qu'a son propre affichage.
+            let turn = |s: &Screen| if s.view == View::Native || !can_draw { s.rotation } else { 0 };
+            if old.is_none_or(|o| (o.brightness, turn(o)) != (cfg.screen.brightness, turn(&cfg.screen))) { c.brightness(cfg.screen.brightness, turn(&cfg.screen))?; }
             if native || !c.can_draw() {
                 if old.is_none_or(|o| o.view != cfg.screen.view) { c.native()?; }
                 return Ok(());
@@ -89,7 +95,7 @@ impl Engine {
             let cfg = self.shared.config.lock().unwrap().clone();
             let cam = device::cam_is_running();
             let r = if cam { self.cooler = None; Err("NZXT CAM est ouvert.".to_string()) } else { self.turn(&cfg) };
-            let used = |x| cfg.screen.view != View::Native && (cfg.screen.first == x || cfg.screen.view == View::Duo && cfg.screen.second == x);
+            let used = |x| cfg.screen.view == View::Custom && cfg.screen.items.iter().any(|i| i.source == x);
             let open = self.app.get_webview_window("main").is_some();
             let gpu = if open || used(Source::Gpu) { self.gpu.as_ref().and_then(|g| g.read()) } else { None };
             let cpu = if open || used(Source::Cpu) { self.cpu.as_ref().and_then(|c| c.read()) } else { None };
@@ -104,7 +110,7 @@ impl Engine {
                 new
             };
             if r.is_err() { self.cooler = None; self.drawn.clear(); }
-            self.screen(&cfg, status);
+            self.screen(&cfg);
             self.applied = status.filter(|_| cfg.accepted).map(|_| cfg);
             if new { show(&self.app); }
             let t = match status { Some(Status { liquid: Some(t), pump_rpm, .. }) => format!("Givre : liquide {t:.0} °C, pompe {} tr/min", pump_rpm / 100 * 100), _ => "Givre : Kraken non piloté".into() };
@@ -114,7 +120,7 @@ impl Engine {
                 Ok(Msg::Changed) => { std::thread::sleep(Duration::from_millis(40)); }
                 Ok(Msg::Quit) | Err(RecvTimeoutError::Disconnected) => {
                     // Les courbes restent dans l'appareil ; l'ecran ne doit pas rester fige sur une vieille valeur.
-                    if self.applied.is_some() { if let Some(c) = &mut self.cooler { let _ = c.native(); } }
+                    if let (Some(a), Some(c)) = (&self.applied, &mut self.cooler) { let _ = c.brightness(a.screen.brightness, a.screen.rotation); let _ = c.native(); }
                     return;
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -140,18 +146,29 @@ impl App {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Snapshot { config: Config, live: Live, autostart: bool, admin: bool, imported: Option<Vec<String>>, presets: [[Curve; 2]; 2], floors: [u8; 2], version: &'static str }
+struct Snapshot { config: Config, live: Live, autostart: bool, admin: bool, imported: Option<Vec<String>>, screens: [Vec<Item>; 2], presets: [[Curve; 2]; 2], floors: [u8; 2], version: &'static str }
 #[tauri::command]
 fn snapshot(app: State<App>) -> Snapshot {
     Snapshot {
         config: app.shared.config.lock().unwrap().clone(), live: app.shared.live.lock().unwrap().clone(), autostart: install::autostart(), admin: temps::is_admin(),
-        imported: app.imported.lock().unwrap().clone(), presets: [[QUIET_PUMP, QUIET_FAN], [PERF_PUMP, PERF_FAN]], floors: [Channel::Pump.floor(), Channel::Fan.floor()], version: env!("CARGO_PKG_VERSION"),
+        imported: app.imported.lock().unwrap().clone(), screens: [duo(Source::Cpu, Source::Gpu, [[120, 214, 235], [255, 176, 92]], [255; 3]), single(Source::Liquid, [120, 214, 235], [255; 3])], presets: [[QUIET_PUMP, QUIET_FAN], [PERF_PUMP, PERF_FAN]], floors: [Channel::Pump.floor(), Channel::Fan.floor()], version: env!("CARGO_PKG_VERSION"),
     }
 }
 #[tauri::command]
 fn live(app: State<App>) -> Live { app.shared.live.lock().unwrap().clone() }
 #[tauri::command]
 fn frame(app: State<App>) -> tauri::ipc::Response { tauri::ipc::Response::new(app.shared.frame.lock().unwrap().clone()) }
+/// Apercu immediat pendant l'edition, sans attendre le moteur ni toucher au Kraken.
+#[tauri::command]
+fn preview(app: State<App>, screen: Screen) -> tauri::ipc::Response {
+    let s = Config { screen, ..Default::default() }.sane().screen;
+    let v = values(&app.shared.live.lock().unwrap());
+    tauri::ipc::Response::new(app.painter.draw(&s, &v))
+}
+#[tauri::command]
+fn boxes(app: State<App>, screen: Screen) -> Vec<[f32; 4]> { let v = values(&app.shared.live.lock().unwrap()); app.painter.boxes(&screen, &v) }
+#[tauri::command]
+fn fit(app: State<App>, item: Item) -> f32 { let v = values(&app.shared.live.lock().unwrap()); app.painter.fit(&item, &v) }
 /// Rend la configuration retenue, apres application des minimums de securite.
 #[tauri::command]
 fn update(app: State<App>, config: Config, save: bool) -> Res<Config> {
@@ -209,7 +226,7 @@ fn main() {
     let hidden = args.iter().any(|a| a == "--hidden");
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
-        .invoke_handler(tauri::generate_handler![snapshot, live, frame, update, import, set_autostart, elevate, startup_settings, ready])
+        .invoke_handler(tauri::generate_handler![snapshot, live, frame, preview, boxes, fit, update, import, set_autostart, elevate, startup_settings, ready])
         .setup(move |app| {
             let path = app.path().app_config_dir()?.join("config.json");
             let saved = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok());
@@ -225,9 +242,10 @@ fn main() {
                 .on_menu_event(|app, e| if e.id() == "quit" { quit(app) } else { show(app) })
                 .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { show(t.app_handle()) })
                 .build(app)?;
-            let e = Engine { shared: shared.clone(), app: app.handle().clone(), cooler: None, guard: Guard::default(), applied: None, drawn: vec![], retry_screen: Instant::now(), gpu: temps::Gpu::new(), cpu, painter: Painter::new() };
+            let painter = Arc::new(Painter::new());
+            let e = Engine { shared: shared.clone(), app: app.handle().clone(), cooler: None, guard: Guard::default(), applied: None, drawn: vec![], retry_screen: Instant::now(), gpu: temps::Gpu::new(), cpu, painter: painter.clone() };
             let join = std::thread::spawn(move || e.run(rx));
-            app.manage(App { shared, tx, join: Mutex::new(Some(join)), path, imported: Mutex::new(imported) });
+            app.manage(App { shared, tx, join: Mutex::new(Some(join)), path, imported: Mutex::new(imported), painter });
             if !hidden { show(app.handle()); }
             Ok(())
         })

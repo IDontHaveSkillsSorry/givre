@@ -12,17 +12,43 @@ pub const QUIET_FAN: Curve = [30, 30, 35, 40, 50, 65, 80, 95, 100];
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Source { Cpu, Gpu, Liquid }
+pub enum Source { Cpu, Gpu, Liquid, Pump, Fan, Clock, Text }
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum View { Duo, Single, Native }
+pub enum View { Custom, Native }
+
+/// Un element de l'ecran : (x, y) est son centre, `size` la hauteur de police ou le diametre de la jauge.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Item { pub source: Source, pub gauge: bool, pub x: f32, pub y: f32, pub size: f32, pub color: Rgb, pub text: String }
+impl Default for Item { fn default() -> Self { Item { source: Source::Cpu, gauge: false, x: 120.0, y: 120.0, size: 100.0, color: [255; 3], text: String::new() } } }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Screen { pub view: View, pub first: Source, pub second: Source, pub colors: [Rgb; 2], pub background: Rgb, pub text: Rgb, pub brightness: u8, pub rotation: u8 }
+pub struct Screen { pub view: View, pub items: Vec<Item>, pub background: Rgb, pub brightness: u8, pub rotation: u8 }
 impl Default for Screen {
-    fn default() -> Self { Screen { view: View::Duo, first: Source::Cpu, second: Source::Gpu, colors: [[120, 214, 235], [255, 176, 92]], background: [0; 3], text: [255; 3], brightness: 60, rotation: 0 } }
+    fn default() -> Self { Screen { view: View::Custom, items: duo(Source::Cpu, Source::Gpu, [[120, 214, 235], [255, 176, 92]], [255; 3]), background: [0; 3], brightness: 60, rotation: 0 } }
 }
+fn name(s: Source) -> &'static str { match s { Source::Cpu => "CPU", Source::Gpu => "GPU", Source::Liquid => "LIQ", Source::Pump => "POMPE", Source::Fan => "VENT", _ => "" } }
+/// Deux mesures l'une sur l'autre : les chiffres touchent le bord de l'ecran rond.
+pub fn duo(a: Source, b: Source, colors: [Rgb; 2], text: Rgb) -> Vec<Item> {
+    let mut v = vec![];
+    // La jauge entoure toute la dalle, il n'y a de place que pour celle de la premiere mesure.
+    v.push(Item { source: a, gauge: true, size: 239.0, color: colors[0], ..Default::default() });
+    for (s, y, ly) in [(a, 69.4, 108.5), (b, 170.6, 131.5)] {
+        v.push(Item { source: s, y, size: 137.0, color: text, ..Default::default() });
+        v.push(Item { source: Source::Text, x: 25.0, y: ly, size: 18.0, color: text, text: name(s).into(), ..Default::default() });
+    }
+    v
+}
+pub fn single(a: Source, color: Rgb, text: Rgb) -> Vec<Item> {
+    vec![
+        Item { source: a, gauge: true, size: 239.0, color, ..Default::default() },
+        Item { source: a, y: 108.0, size: 187.0, color: text, ..Default::default() },
+        Item { source: Source::Text, y: 206.0, size: 25.0, color: text, text: name(a).into(), ..Default::default() },
+    ]
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config { pub accepted: bool, pub pump: Curve, pub fan: Curve, pub screen: Screen }
@@ -34,6 +60,12 @@ impl Config {
         self.fan = safe(Channel::Fan, self.fan);
         self.screen.brightness = self.screen.brightness.min(100);
         self.screen.rotation %= 4;
+        self.screen.items.truncate(24);
+        for i in &mut self.screen.items {
+            let fix = |v: f32, lo: f32, hi: f32, or: f32| if v.is_finite() { v.clamp(lo, hi) } else { or };
+            (i.x, i.y, i.size) = (fix(i.x, 0.0, 240.0, 120.0), fix(i.y, 0.0, 240.0, 120.0), fix(i.size, 8.0, 400.0, 60.0));
+            i.text = i.text.chars().filter(|c| !c.is_control()).take(24).collect();
+        }
         self
     }
 }
@@ -101,14 +133,14 @@ pub fn from_cam(cooling: &Value, lighting: &Value, master: &Value) -> Result<(Co
         let turn = channel(lighting, "LCD Display").and_then(|x| x["rotation"].as_i64()).unwrap_or(0);
         s.rotation = (turn.rem_euclid(360) / 90) as u8;
         let first = source(&m["reading1"]);
+        let colors: [Rgb; 2] = std::array::from_fn(|i| color(&m["visualizationColors"][i]).unwrap_or([120, 214, 235]));
+        let text = color(&m["reading1"]["reading"]["color"]).unwrap_or([255; 3]);
         match (m["infographicMode"].as_str(), first) {
-            (Some("DualInfographic"), Some(a)) => { s.view = View::Duo; s.first = a; s.second = source(&m["reading2"]).unwrap_or(Source::Liquid); }
-            (Some("InfographicLCD"), Some(a)) => { s.view = View::Single; s.first = a; }
+            (Some("DualInfographic"), Some(a)) => s.items = duo(a, source(&m["reading2"]).unwrap_or(Source::Liquid), colors, text),
+            (Some("InfographicLCD"), Some(a)) => s.items = single(a, colors[0], text),
             _ => { s.view = View::Native; notes.push("Écran : les images et GIF ne sont pas repris, l'affichage d'origine du liquide est utilisé.".into()); }
         }
-        for i in 0..2 { if let Some(v) = color(&m["visualizationColors"][i]) { s.colors[i] = v; } }
         if let Some(v) = color(&m["backgroundColor"]) { s.background = v; }
-        if let Some(v) = color(&m["reading1"]["reading"]["color"]) { s.text = v; }
     } else { notes.push("Écran : réglage introuvable, affichage par défaut.".into()); }
     Ok((c.sane(), notes))
 }
@@ -147,8 +179,7 @@ mod tests {
         let (c, notes) = from_cam(&cooling(mode("Performance", "Liquid"), mode("Custom", "Liquid")), &lighting(), &master()).unwrap();
         assert_eq!(c.pump, PERF_PUMP);
         assert_eq!(c.fan, [63, 63, 63, 63, 63, 79, 88, 96, 100]);
-        assert_eq!((c.screen.view, c.screen.first, c.screen.second), (View::Duo, Source::Cpu, Source::Gpu));
-        assert_eq!(c.screen.colors, [[0x6B, 0, 0xDE], [0xD6, 0, 0xBF]]);
+        assert_eq!(c.screen.items, duo(Source::Cpu, Source::Gpu, [[0x6B, 0, 0xDE], [0xD6, 0, 0xBF]], [255; 3]));
         assert_eq!((c.screen.brightness, c.screen.rotation), (80, 1));
         assert!(!c.accepted, "l'avertissement doit rester a accepter");
         assert_eq!(notes, Vec::<String>::new());
@@ -184,10 +215,12 @@ mod tests {
     }
     #[test]
     fn hand_edited_config_is_made_safe() {
-        let c: Config = serde_json::from_str(r#"{"pump":[0,0,0,0,0,0,0,0,0],"screen":{"brightness":255,"rotation":9}}"#).unwrap();
+        let c: Config = serde_json::from_str(r#"{"pump":[0,0,0,0,0,0,0,0,0],"screen":{"brightness":255,"rotation":9,"items":[{"source":"text","x":-50,"size":99999,"text":"abcdefghijklmnopqrstuvwxyz0123"}]}}"#).unwrap();
         let c = c.sane();
         assert_eq!((c.pump[0], c.pump[8], c.screen.brightness), (60, 100, 100));
         assert!(c.screen.rotation < 4);
+        let i = &c.screen.items[0];
+        assert_eq!((i.x, i.size, i.text.len()), (0.0, 400.0, 24));
     }
 }
 #[cfg(test)] #[test] #[ignore] fn my_cam() { let (c, n) = read_cam().unwrap(); println!("{c:?}\n{n:?}"); }
