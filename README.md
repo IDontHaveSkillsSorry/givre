@@ -17,11 +17,11 @@ Une alternative légère à NZXT CAM pour gérer un watercooling Kraken sous Win
 
 ## Ce que fait Givre
 
-![Courbes de vitesse et températures](docs/refroidissement.png)
+![Courbes de vitesse et températures](docs/refroidissement.jpg)
 
-![Éditeur d'écran](docs/ecran.png)
+![Éditeur d'écran](docs/ecran.jpg)
 
-La température du processeur sur la première image est un exemple.
+Les températures du processeur et de la carte graphique sur les images sont des exemples.
 
 - Températures du liquide, du processeur et de la carte graphique, vitesses de la pompe et des ventilateurs.
 - Courbes séparées pour la pompe et les ventilateurs, selon la température du liquide.

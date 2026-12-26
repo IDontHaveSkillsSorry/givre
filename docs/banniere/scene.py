@@ -1,8 +1,8 @@
 # Scene 3D de la banniere : tete de watercooling generique prise par le givre. Aucun modele ni logo de marque.
-# blender -b -P scene.py -- ecran.png sortie.png largeur hauteur echantillons
-import bpy, math, random, sys
+# blender -b -P scene.py -- tete|fenetre|icone sortie.png largeur hauteur echantillons
+import bpy, json, math, random, sys
 from mathutils import Vector, Matrix
-tex, out, W, H, N = sys.argv[sys.argv.index("--") + 1:]; W, H, N = int(W), int(H), int(N)
+mode, out, W, H, N = sys.argv[sys.argv.index("--") + 1:]; W, H, N = int(W), int(H), int(N)
 random.seed(7); rnd = random.random
 bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
 def mat(name, **k):
@@ -24,14 +24,26 @@ glass = mat("vitre", Base_Color=(.002, .003, .004, 1), Roughness=.06, Coat_Weigh
 ice = mat("glace", Base_Color=(.62, .88, 1, 1), Roughness=.03, IOR=1.31, Transmission_Weight=.85)[0]
 rime = mat("givre", Base_Color=(.84, .94, 1, 1), Roughness=.5, Subsurface_Weight=.4)[0]
 # corps, couronne, vitre
-lathe("corps", [(1.0, -1.1), (1.0, -.16), (.992, -.15)], black)
-lathe("couronne", [(.992, -.15), (1.03, -.145), (1.036, -.135), (1.036, -.05), (1.030, -.028), (1.012, -.008), (.985, 0), (.945, -.002), (.925, -.010), (.915, -.028), (.913, -.05)], metal)
-lathe("vitre", [(.914, -.04), (.0001, -.04)], glass)
+if mode != "fenetre":
+    lathe("corps", [(1.0, -1.1), (1.0, -.16), (.992, -.15)], black)
+    lathe("couronne", [(.992, -.15), (1.03, -.145), (1.036, -.135), (1.036, -.05), (1.030, -.028), (1.012, -.008), (.985, 0), (.945, -.002), (.925, -.010), (.915, -.028), (.913, -.05)], metal)
+    lathe("vitre", [(.914, -.04), (.0001, -.04)], glass)
 em = bpy.data.materials.new("ecran"); em.use_nodes = True; t = em.node_tree; t.nodes.clear()
-i = t.nodes.new("ShaderNodeTexImage"); i.image = bpy.data.images.load(tex); e = t.nodes.new("ShaderNodeEmission"); e.inputs[1].default_value = 1.9; o = t.nodes.new("ShaderNodeOutputMaterial")
-t.links.new(i.outputs[0], e.inputs[0]); t.links.new(e.outputs[0], o.inputs[0])
+e = t.nodes.new("ShaderNodeEmission"); e.inputs[1].default_value = 0; o = t.nodes.new("ShaderNodeOutputMaterial")
+t.links.new(e.outputs[0], o.inputs[0])
 q = .52; s = mesh("ecran", [(-q, -q, -.036), (q, -q, -.036), (q, q, -.036), (-q, q, -.036)], [(0, 1, 2, 3)], em)
-uv = s.data.uv_layers.new(); [setattr(uv.data[k], "uv", c) for k, c in enumerate(((0, 0), (1, 0), (1, 1), (0, 1)))]
+if mode != "tete": bpy.data.objects.remove(s)
+if mode == "fenetre": # dalle noire a la forme de la fenetre, bordee de metal
+    def slab(n, x, y, r, z, m):
+        v = [((x - r) * sx + r * math.cos(a), (y - r) * sy + r * math.sin(a)) for sx, sy, b in ((1, 1, 0), (-1, 1, 1), (-1, -1, 2), (1, -1, 3)) for a in [(b + k / 16) * math.pi / 2 for k in range(17)]]; k = len(v)
+        mesh(n, [(*p, z) for p in v] + [(*p, -1.1) for p in v], [tuple(range(k))] + [(i, i + k, (i + 1) % k + k, (i + 1) % k) for i in range(k)], m)
+    slab("bord", 1.362, .912, .047, -.012, metal); slab("fenetre", 1.35, .9, .035, -.004, em)
+def rim(a, k): # point du bord et direction vers l'exterieur ; k va de l'interieur (0) a l'exterieur (1)
+    e = Vector((math.cos(a), math.sin(a), 0))
+    if mode != "fenetre": return e * (.925 + .112 * k), e
+    x, y = (1.352 + .012 * k), (.902 + .012 * k); t = min(x / max(1e-6, abs(e.x)), y / max(1e-6, abs(e.y)))
+    n = Vector((math.copysign(1, e.x), 0, 0)) if x / max(1e-6, abs(e.x)) < y / max(1e-6, abs(e.y)) else Vector((0, math.copysign(1, e.y), 0))
+    return e * t, (n * .8 + e * .4).normalized()
 # cristaux : prismes a six faces termines en pointe
 def crystals(name, items, m):
     v, f = [], []
@@ -49,16 +61,16 @@ big, small = [], []
 while len(big) < 620:
     a = rnd() * math.tau; c = cold(a)
     if rnd() > c * c: continue
-    r = 1.0 + (rnd() - .3) * .06; e = Vector((math.cos(a), math.sin(a), 0)); up = rnd()
-    p = e * r + Vector((0, 0, -.01 - .13 * (r > 1.02) * rnd()))
+    p0, e = rim(a, .5 + .7 * rnd()); r = p0.length; up = rnd()
+    p = p0 + Vector((0, 0, -.01 - .13 * (r > 1.02) * rnd()))
     d = e * (.5 + rnd()) + Vector((0, 0, .15 + up * .9)) + Vector((rnd() - .5, rnd() - .5, rnd() - .5)) * .9
-    l = (.04 + .34 * rnd() ** 3.4) * (.4 + .75 * c); big.append((p, d, l, l * (.06 + .05 * rnd()) + .005))
+    l = (.04 + .34 * rnd() ** 3.4) * (.4 + .75 * c) * (.52 if mode == "fenetre" else 1); big.append((p, d, l, l * (.06 + .05 * rnd()) + .005))
 while len(small) < 26000:
     a = rnd() * math.tau; c = cold(a)
     if rnd() > c ** 1.5: continue
-    k = rnd(); e = Vector((math.cos(a), math.sin(a), 0)); r = .925 + .112 * k; z = -.004 if k < .85 else -.15 * rnd()
-    if rnd() < .16 * c: r = .912 - .10 * c * rnd() ** 2; z = -.038 # deborde sur la vitre
-    l = .006 + .016 * rnd() ** 2; small.append((e * r + Vector((0, 0, z)), e * .4 + Vector((rnd() - .5, rnd() - .5, .5 + rnd())), l, l * .32))
+    k = rnd(); p0, e = rim(a, k); z = -.004 if k < .85 else -.15 * rnd()
+    if mode != "fenetre" and rnd() < .16 * c: p0 = e * (.912 - .10 * c * rnd() ** 2); z = -.038 # deborde sur la vitre
+    l = .006 + .016 * rnd() ** 2; small.append((p0 + Vector((0, 0, z)), e * .4 + Vector((rnd() - .5, rnd() - .5, .5 + rnd())), l, l * .32))
 crystals("cristaux", big, ice); crystals("grains", small, rime)
 # fougeres de givre sur la vitre, branches a 60 degres
 cu = bpy.data.curves.new("fougeres", "CURVE"); cu.dimensions = "3D"; cu.bevel_depth = 1; cu.bevel_resolution = 0; cu.materials.append(rime)
@@ -74,7 +86,7 @@ def fern(x, y, a, l, d):
     if len(pts) < 2: return
     s = cu.splines.new("POLY"); s.points.add(len(pts) - 1)
     for k, p in enumerate(pts): s.points[k].co = (*p, -.0385, 1); s.points[k].radius = (.0036, .0021, .0013)[d] * (1 - .75 * k / len(pts))
-for k in range(58):
+for k in range(58 if mode != "fenetre" else 0):
     a = k / 58 * math.tau + rnd() * .06; c = cold(a)
     if c > .12: fern(.912 * math.cos(a), .912 * math.sin(a), a + math.pi + (rnd() - .5) * .7, (.10 + .24 * rnd()) * (.35 + .8 * c), 0)
 ob = bpy.data.objects.new("fougeres", cu); sc.collection.objects.link(ob)
@@ -87,7 +99,7 @@ for ang in (1, -1):
     nt.links.new(tc.outputs["UV"], mp.inputs[0]); nt.links.new(mp.outputs[0], sh.inputs[0]); nt.links.new(sh.outputs["Value"], w.inputs[0]); hs.append(w)
 mx = nt.nodes.new("ShaderNodeMath"); mx.operation = "MAXIMUM"; [nt.links.new(h.outputs["Fac"] if "Fac" in h.outputs else h.outputs[1], mx.inputs[k]) for k, h in enumerate(hs)]
 bp = nt.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = 1; bp.inputs["Distance"].default_value = .035; nt.links.new(mx.outputs[0], bp.inputs["Height"]); nt.links.new(bp.outputs[0], bs.inputs["Normal"]); rp = nt.nodes.new("ShaderNodeMapRange"); rp.inputs[3].default_value = .006; rp.inputs[4].default_value = .06; nt.links.new(mx.outputs[0], rp.inputs[0]); nt.links.new(rp.outputs[0], bs.inputs["Base Color"])
-for y0, y1, z1 in ((.30, .95, -.2), (-.22, .18, .05)):
+for y0, y1, z1 in ((.30, .95, -.2), (-.22, .18, .05)) if mode == "tete" else ():
     c = bpy.data.curves.new("tuyau", "CURVE"); c.dimensions = "3D"; c.bevel_depth = .165; c.bevel_resolution = 12; c.resolution_u = 48; c.materials.append(sleeve); s = c.splines.new("BEZIER"); s.bezier_points.add(2)
     for p, (co, h) in zip(s.bezier_points, (((.86, y0, -.62), (.5, 0, 0)), ((2.1, y0 * 1.1 - .12, -.45), (.5, .02, .05)), ((4.4, y1 + .5, z1), (.8, .5, .1)))):
         p.co = co; p.handle_left = Vector(co) - Vector(h); p.handle_right = Vector(co) + Vector(h)
@@ -97,7 +109,7 @@ for y0, y1, z1 in ((.30, .95, -.2), (-.22, .18, .05)):
 wall, wt, wb = mat("fond", Base_Color=(.0045, .0085, .0120, 1), Roughness=.9, Specular_IOR_Level=.12)
 nz = wt.nodes.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 1.1; nz.inputs["Detail"].default_value = 8; cr = wt.nodes.new("ShaderNodeMapRange"); cr.inputs[3].default_value = .45; cr.inputs[4].default_value = .8
 wt.links.new(nz.outputs[0], cr.inputs[0]); pass
-mesh("fond", [(-14, -9, -1.1), (14, -9, -1.1), (14, 9, -1.1), (-14, 9, -1.1)], [(0, 1, 2, 3)], wall)
+if mode != "icone": mesh("fond", [(-14, -9, -1.1), (14, -9, -1.1), (14, 9, -1.1), (-14, 9, -1.1)], [(0, 1, 2, 3)], wall)
 # lumieres
 def area(p, to, sx, sy, w, col):
     l = bpy.data.lights.new("l", "AREA"); l.shape = "RECTANGLE"; l.size = sx; l.size_y = sy; l.energy = w; l.color = col
@@ -116,6 +128,13 @@ co.location = (-2.3, -1.3, 7.7); back = (co.location - Vector((0, 0, -.05))).nor
 co.matrix_world = Matrix.Translation(co.location) @ Matrix((right, back.cross(right), back)).transposed().to_4x4()
 wide = W / H > 2.5; c.sensor_width = 36; c.lens = 36 * 8.1 / ((2.56 if wide else 2.95) * W / H); c.shift_x = -.235 if wide else -.19; c.shift_y = .010 if wide else .012
 c.dof.use_dof = True; c.dof.focus_distance = 8.1; c.dof.aperture_fstop = .9
+if mode != "tete": # vue de face, sans perspective
+    co.matrix_world = Matrix.Translation((0, .06 if mode == "icone" else 0, 6)); c.type = "ORTHO"; c.ortho_scale = 2.62 if mode == "icone" else 3.2; c.shift_x = c.shift_y = 0; c.dof.use_dof = False
+sc.render.film_transparent = mode == "icone"
+sc.render.resolution_x, sc.render.resolution_y = W, H; bpy.context.view_layer.update()
+if mode == "tete": # coins de l'ecran, pour y poser l'affichage aux couleurs exactes de l'app
+    from bpy_extras.object_utils import world_to_camera_view as see
+    json.dump([[(p := see(sc, co, Vector((x, y, -.036)))).x * W, (1 - p.y) * H] for x, y in ((-q, q), (q, q), (q, -q), (-q, -q))], open(out + ".json", "w"))
 # rendu
 sc.render.engine = "CYCLES"; pf = bpy.context.preferences.addons["cycles"].preferences
 for k in ("OPTIX", "CUDA"):
@@ -128,4 +147,4 @@ sc.cycles.samples = N; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 1
 sc.view_settings.view_transform = "AgX"
 try: sc.view_settings.look = "AgX - Medium High Contrast"
 except Exception as x: print(x)
-sc.render.resolution_x, sc.render.resolution_y = W, H; sc.render.filepath = out; bpy.ops.render.render(write_still=True)
+sc.render.filepath = out; bpy.ops.render.render(write_still=True)

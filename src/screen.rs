@@ -270,7 +270,7 @@ mod tests {
     #[test] #[ignore]
     fn dump() {
         let (p, o) = (Painter::new(), std::env::var("OUT").unwrap());
-        let c = [[0x6B, 0, 0xDE], [0xD6, 0, 0xBF]];
-        for (n, items) in [("duo", bars(Source::Cpu, Source::Gpu, c, [255; 3])), ("solo", big(Source::Cpu, Source::Gpu, [255; 3])), ("un", single(Source::Cpu, c[0], [255; 3]))] { std::fs::write(format!("{o}/{n}.bin"), p.draw(&Screen { items, ..Default::default() }, &vals(48.0))).unwrap(); }
+        let c = [[120, 214, 235], [255, 176, 92]]; // memes couleurs que les images du README
+        for (n, items) in [("duo", bars(Source::Cpu, Source::Gpu, c, [255; 3])), ("solo", big(Source::Cpu, Source::Gpu, [255; 3])), ("un", single(Source::Cpu, c[0], [255; 3]))] { std::fs::write(format!("{o}/{n}.bin"), p.draw(&Screen { items, ..Default::default() }, &vals(47.0))).unwrap(); }
     }
 }
