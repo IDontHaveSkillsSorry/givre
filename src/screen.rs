@@ -1,4 +1,4 @@
-//! Dessin de l'ecran rond de 240 x 240 pixels : des elements libres, places par l'utilisateur.
+//! Dessin de l'ecran de 240 x 240 pixels, une dalle carree sous une vitre ronde : des elements libres, places par l'utilisateur.
 use crate::config::*;
 pub const SIZE: usize = 240;
 pub const FRAME: usize = SIZE * SIZE * 2;
@@ -14,6 +14,14 @@ impl Canvas {
         for i in 0..3 { p[i] += (c[i] - p[i]) * a.min(1.0); }
     }
     /// Arc de `from` a `to` (degres, 0 en haut, sens horaire).
+    /// Trait horizontal aux bouts arrondis.
+    fn pill(&mut self, x0: f32, x1: f32, at: f32, w: f32, c: [f32; 3], a: f32) {
+        for y in 0..SIZE as i32 { for x in 0..SIZE as i32 {
+            let (px, dy) = (x as f32 + 0.5, y as f32 + 0.5 - at);
+            let dist = (px - px.clamp(x0, x1)).hypot(dy);
+            self.mix(x, y, c, (w / 2.0 - dist + 0.5).clamp(0.0, 1.0) * a);
+        } }
+    }
     fn arc(&mut self, at: (f32, f32), from: f32, to: f32, r: f32, w: f32, c: [f32; 3], a: f32) {
         let end = |deg: f32| { let (s, k) = deg.to_radians().sin_cos(); (r * s, -r * k) };
         let (e0, e1) = (end(from), end(to));
@@ -62,7 +70,7 @@ impl Painter {
     fn width(&self, s: &str, px: f32) -> f32 { self.font.as_ref().map_or(0.0, |f| { let f = f.as_scaled(px); s.chars().map(|k| f.h_advance(f.glyph_id(k))).sum() }) }
     /// Demi-largeur et demi-hauteur occupees.
     fn half(&self, i: &Item, v: &Values) -> (f32, f32) {
-        if i.gauge { return (i.size / 2.0, i.size / 2.0); }
+        if i.gauge { return (i.size / 2.0, if i.shape == Shape::Bar { i.thick / 2.0 } else { i.size / 2.0 }); }
         if i.source == Source::Line { return (i.thick / 2.0, i.size / 2.0); }
         let s = v.text(i);
         let px = Self::px(i, &s);
@@ -71,19 +79,20 @@ impl Painter {
     }
     /// Rectangle de chaque element (x0, y0, x1, y1), pour la selection a la souris.
     pub fn boxes(&self, s: &Screen, v: &Values) -> Vec<[f32; 4]> { s.items.iter().map(|i| { let (w, h) = self.half(i, v); [i.x - w, i.y - h, i.x + w, i.y + h] }).collect() }
-    /// Plus grande taille qui tient dans l'ecran rond sans deplacer l'element, mesuree sur l'encre reelle.
+    /// Plus grande taille qui tient dans la dalle sans deplacer l'element, mesuree sur l'encre reelle.
     pub fn fit(&self, i: &Item, v: &Values) -> f32 {
-        if i.source == Source::Line && !i.gauge { let (x, y) = ((i.x - 120.0).abs() + i.thick / 2.0, (i.y - 120.0).abs()); return (2.0 * ((119.5f32.powi(2) - x * x).max(0.0).sqrt() - y)).max(8.0); }
+        let side = |c: f32| 2.0 * c.min(240.0 - c);
+        if i.source == Source::Line && !i.gauge { return side(i.y).max(8.0); }
+        if i.gauge { return side(i.x).min(if i.shape == Shape::Bar { 240.0 } else { side(i.y) }).max(8.0); }
         // Une mesure change sans cesse : la place doit suffire aux 8, larges, et aux 7 et 4, aux coins pointus.
         let t = v.text(i);
         let tries: Vec<String> = if i.source == Source::Text { vec![t] } else {
             ["88", "77", "47", "74"].map(|d| { let mut n = d.chars().cycle(); t.chars().map(|c| if c.is_ascii_digit() || c == '-' { n.next().unwrap() } else { c }).collect() }).into()
         };
         let ok = |size: f32| {
-            if i.gauge { return (i.x - 120.0).hypot(i.y - 120.0) + size / 2.0 <= 119.5; }
-            let mut far = 0f32;
-            for t in &tries { self.ink(t, i.x, i.y + size * CAP / 2.0, size, |x, y, a| if a > 0.5 { far = far.max((x as f32 - 119.5).hypot(y as f32 - 119.5)) }); }
-            far <= 119.5
+            let mut out = false;
+            for t in &tries { self.ink(t, i.x, i.y + size * CAP / 2.0, size, |x, y, a| out |= a > 0.5 && !((0..SIZE as i32).contains(&x) && (0..SIZE as i32).contains(&y))); }
+            !out
         };
         let (mut lo, mut hi) = (8.0, 400.0);
         for _ in 0..12 { let m = (lo + hi) / 2.0; if ok(m) { lo = m } else { hi = m } }
@@ -109,10 +118,16 @@ impl Painter {
         let track = if s.background.iter().map(|v| *v as u32).sum::<u32>() > 380 { [0.0; 3] } else { [255.0; 3] };
         for i in &s.items {
             let col = f3(i.color);
-            if i.gauge {
+            if i.gauge && i.shape == Shape::Bar {
+                let w = i.thick.min(i.size);
+                let (from, len) = (i.x - i.size / 2.0 + w / 2.0, i.size - w);
+                c.pill(from, from + len, i.y, w, track, 0.3);
+                let n = v.part(i.source);
+                if n > 0.0 { c.pill(from, from + len * n, i.y, w, col, 1.0); }
+            } else if i.gauge {
                 let w = i.thick.min(i.size / 2.0);
                 let r = i.size / 2.0 - w / 2.0;
-                let (from, to) = match i.shape { Shape::Full => (-180.0, 179.9), Shape::Left => (190.0, 350.0), Shape::Right => (10.0, 170.0) };
+                let (from, to) = match i.shape { Shape::Full | Shape::Bar => (-180.0, 179.9), Shape::Left => (190.0, 350.0), Shape::Right => (10.0, 170.0) };
                 c.arc((i.x, i.y), from, to, r, w, track, 0.14);
                 let n = (to - from) * v.part(i.source);
                 // Les deux moities se remplissent depuis le bas.
@@ -163,26 +178,57 @@ mod tests {
         assert_eq!(p.draw(&s, &Values::default()).len(), FRAME);
     }
     #[test]
-    fn default_numbers_fill_the_round_screen_without_being_cut() {
-        let p = Painter::new();
-        for items in [big(Source::Cpu, Source::Gpu, [[9; 3]; 2], [255; 3]), single(Source::Cpu, [9; 3], [255; 3])] {
-            let s = Screen { items: items.into_iter().filter(|i| !i.gauge).map(|mut i| { if i.source == Source::Gpu { i.source = Source::Cpu } i }).collect(), ..Default::default() };
-            for t in (10..=105).map(|t| t as f32) { assert_eq!(lit(&p.draw(&s, &vals(t)), 120.0), 0, "coupe a {t}"); }
-            assert!(lit(&p.draw(&s, &vals(47.0)), 114.0) > 0, "place perdue");
-        }
-    }
-    #[test]
-    fn default_screen_is_side_by_side_with_one_gauge_per_half() {
+    fn side_by_side_layout_has_one_gauge_per_half() {
         let p = Painter::new();
         let s = Screen { items: duo(Source::Cpu, Source::Gpu, [[255, 0, 0], [0, 0, 255]], [255; 3]), ..Default::default() };
         assert_eq!(s.items, duo(Source::Cpu, Source::Gpu, [[255, 0, 0], [0, 0, 255]], [255; 3]));
-        assert_eq!(Screen::default().items.len(), s.items.len());
         let count = |f: &[u8], c: u16, r: std::ops::Range<usize>| (0..SIZE).flat_map(|y| r.clone().map(move |x| (x, y))).filter(|(x, y)| px(f, *x, *y) == c).count();
         let (lo, hi) = (p.draw(&s, &vals(40.0)), p.draw(&s, &vals(80.0)));
         assert!(count(&lo, 0xF800, 0..120) > 50 && count(&lo, 0xF800, 120..240) == 0);
         assert!(count(&lo, 0x001F, 120..240) > 50 && count(&lo, 0x001F, 0..120) == 0);
         assert!(count(&hi, 0xF800, 0..120) > count(&lo, 0xF800, 0..120) * 2);
         for t in [30.0, 47.0, 88.0, 100.0] { assert_eq!(lit(&p.draw(&s, &vals(t)), 119.0), 0); }
+    }
+    /// Encre d'un seul element : (debordement, boite x0 y0 x1 y1).
+    fn extent(p: &Painter, i: &Item, v: &Values) -> (bool, [i32; 4]) {
+        let (t, mut b, mut out) = (v.text(i), [999, 999, -999, -999], false);
+        let px = Painter::px(i, &t);
+        p.ink(&t, i.x, i.y + px * CAP / 2.0, px, |x, y, a| if a > 0.5 { b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]; out |= x < 0 || y < 0 || x > 239 || y > 239; });
+        (out, b)
+    }
+    #[test]
+    fn layouts_use_the_whole_square_panel_and_nothing_is_cut_or_overlaps() {
+        let p = Painter::new();
+        let c = [[9; 3]; 2];
+        for (name, items, tall) in [("barres", bars(Source::Cpu, Source::Gpu, c, [255; 3]), 88), ("grands", big(Source::Cpu, Source::Gpu, [255; 3]), 110), ("simple", single(Source::Cpu, c[0], [255; 3]), 155)] {
+            for t in 5..=110 {
+                let v = Values { cpu: Some(t as f32), gpu: Some(t as f32), ..Default::default() };
+                let e: Vec<_> = items.iter().filter(|i| !i.gauge).map(|i| extent(&p, i, &v)).collect();
+                for (k, (out, b)) in e.iter().enumerate() {
+                    assert!(!out, "{name} {t} element {k} coupe {b:?}");
+                    for (_, d) in &e[k + 1..] { assert!(b[2] < d[0] || d[2] < b[0] || b[3] < d[1] || d[3] < b[1], "{name} {t} : {b:?} touche {d:?}"); }
+                }
+                if t == 88 { assert!(e.iter().any(|(_, b)| b[3] - b[1] >= tall), "{name} trop petit {e:?}"); }
+            }
+        }
+    }
+    #[test]
+    fn fit_reaches_the_edge_of_the_square_panel() {
+        let p = Painter::new();
+        for y in [60.0, 120.0] {
+            let mut i = Item { unit: false, y, ..Default::default() };
+            i.size = p.fit(&i, &vals(88.0));
+            assert!(!extent(&p, &i, &vals(88.0)).0);
+            assert!(extent(&p, &Item { size: i.size * 1.05, ..i }, &vals(88.0)).0);
+        }
+    }
+    #[test]
+    fn bar_fills_from_left_to_right() {
+        let p = Painter::new();
+        let s = Screen { items: vec![Item { gauge: true, shape: Shape::Bar, size: 200.0, thick: 20.0, color: [255, 0, 0], ..Default::default() }], ..Default::default() };
+        let red = |t| { let f = p.draw(&s, &vals(t)); (0..SIZE).filter(|x| px(&f, *x, 120) == 0xF800).collect::<Vec<_>>() };
+        let (lo, hi) = (red(45.0), red(80.0));
+        assert!(lo[0] == hi[0] && hi.len() > lo.len() * 2 && *hi.last().unwrap() < 220);
     }
     #[test]
     fn degree_sign_can_be_hidden() {
@@ -208,26 +254,6 @@ mod tests {
         } } }
     }
     #[test]
-    fn fit_gives_the_largest_size_inside_the_circle() {
-        let p = Painter::new();
-        let mut i = Item { source: Source::Cpu, unit: false, ..Default::default() };
-        i.size = p.fit(&i, &vals(88.0));
-        assert!(i.size > 170.0, "{}", i.size);
-        let f = |i: Item| p.draw(&Screen { items: vec![i], ..Default::default() }, &vals(47.0));
-        assert_eq!(lit(&f(i.clone()), 120.0), 0);
-        assert!(lit(&f(Item { size: i.size * 1.1, ..i }), 120.0) > 0);
-    }
-    /// Les deux nombres superposes sont a 2 % de la plus grande taille possible sans se toucher.
-    #[test]
-    fn two_numbers_use_the_largest_possible_size() {
-        let p = Painter::new();
-        let size = big(Source::Cpu, Source::Gpu, [[9; 3]; 2], [255; 3])[1].size;
-        let best = (80..200).map(|n| n as f32).filter(|n| p.fit(&Item { unit: false, y: 118.0 - n * CAP / 2.0, ..Default::default() }, &vals(88.0)) >= *n).last().unwrap();
-        println!("possible {best}, retenu {size}");
-        for y in [104.0, 106.0, 108.0, 110.0] { println!("possible simple y={y} {}", p.fit(&Item { unit: false, y, ..Default::default() }, &vals(88.0))); }
-        assert!(size >= best * 0.98 && size <= best + 1.0);
-    }
-    #[test]
     fn boxes_follow_position_and_size() {
         let s = Screen { items: vec![Item { x: 80.0, y: 90.0, size: 50.0, ..Default::default() }], ..Default::default() };
         let b = Painter::new().boxes(&s, &vals(50.0))[0];
@@ -245,6 +271,6 @@ mod tests {
     fn dump() {
         let (p, o) = (Painter::new(), std::env::var("OUT").unwrap());
         let c = [[0x6B, 0, 0xDE], [0xD6, 0, 0xBF]];
-        for (n, items) in [("duo", duo(Source::Cpu, Source::Gpu, c, [255; 3])), ("solo", big(Source::Cpu, Source::Gpu, c, [255; 3]))] { std::fs::write(format!("{o}/{n}.bin"), p.draw(&Screen { items, ..Default::default() }, &vals(48.0))).unwrap(); }
+        for (n, items) in [("duo", bars(Source::Cpu, Source::Gpu, c, [255; 3])), ("solo", big(Source::Cpu, Source::Gpu, [255; 3])), ("un", single(Source::Cpu, c[0], [255; 3]))] { std::fs::write(format!("{o}/{n}.bin"), p.draw(&Screen { items, ..Default::default() }, &vals(48.0))).unwrap(); }
     }
 }

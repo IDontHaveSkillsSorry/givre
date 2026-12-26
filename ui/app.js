@@ -95,7 +95,7 @@ function hits() {
   if (rects.length !== items().length) return;
   if (grab?.gx) el('line', { class: 'guide', x1: 120, x2: 120, y1: 0, y2: 240 }, s); if (grab?.gy) el('line', { class: 'guide', y1: 120, y2: 120, x1: 0, x2: 240 }, s);
   items().forEach((i, n) => {
-    const [x, y, X, Y] = rects[n], e = i.gauge ? el('circle', { class: 'it ring', cx: i.x, cy: i.y, r: Math.max(1, i.size / 2 - i.thick / 2) }, s) : el('rect', { class: 'it', x: x - 2, y: y - 2, width: X - x + 4, height: Y - y + 4 }, s);
+    const [x, y, X, Y] = rects[n], e = i.gauge && i.shape !== 'bar' ? el('circle', { class: 'it ring', cx: i.x, cy: i.y, r: Math.max(1, i.size / 2 - i.thick / 2) }, s) : el('rect', { class: 'it', x: x - 2, y: y - 2, width: X - x + 4, height: Y - y + 4 }, s);
     e.setAttribute('tabindex', 0); e.setAttribute('role', 'button'); e.setAttribute('aria-label', label(i)); e.dataset.n = n;
   });
   if (sel < 0) return;
@@ -161,7 +161,7 @@ $('max').onclick = async () => { keep(); const i = items()[sel]; size(Math.floor
 $('center').onclick = () => { keep(); const i = items()[sel]; i.x = i.y = 120; changed(); };
 $('front').onclick = () => { keep(); items().push(...items().splice(sel, 1)); sel = items().length - 1; changed(); };
 $('del').onclick = () => { if (sel < 0) return; keep(); items().splice(sel, 1); sel = -1; changed(); };
-[0, 1, 2].forEach(k => $('m' + k).onclick = () => { keep(); cfg.screen.items = structuredClone(snap.screens[k]); sel = -1; changed(); });
+[0, 1, 2, 3].forEach(k => $('m' + k).onclick = () => { keep(); cfg.screen.items = structuredClone(snap.screens[k]); sel = -1; changed(); });
 function undo() { const p = past.pop(); if (!p) return; cfg.screen = JSON.parse(p); sel = -1; $('undo').disabled = !past.length; screenUi(); changed(); }
 $('undo').onclick = undo;
 document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'z' && !$('p-edit').hidden && e.target.id !== 'i-text') { e.preventDefault(); undo(); } });

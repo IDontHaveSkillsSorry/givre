@@ -150,12 +150,12 @@ impl App {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Snapshot { config: Config, live: Live, autostart: bool, admin: bool, imported: Option<Vec<String>>, screens: [Vec<Item>; 3], presets: [[Curve; 2]; 2], floors: [u8; 2], version: &'static str }
+struct Snapshot { config: Config, live: Live, autostart: bool, admin: bool, imported: Option<Vec<String>>, screens: [Vec<Item>; 4], presets: [[Curve; 2]; 2], floors: [u8; 2], version: &'static str }
 #[tauri::command]
 fn snapshot(app: State<App>) -> Snapshot {
     Snapshot {
         config: app.shared.config.lock().unwrap().clone(), live: app.shared.live.lock().unwrap().clone(), autostart: install::autostart(), admin: temps::is_admin(),
-        imported: app.imported.lock().unwrap().clone(), screens: [duo(Source::Cpu, Source::Gpu, [[120, 214, 235], [255, 176, 92]], [255; 3]), big(Source::Cpu, Source::Gpu, [[120, 214, 235], [255, 176, 92]], [255; 3]), single(Source::Liquid, [120, 214, 235], [255; 3])], presets: [[QUIET_PUMP, QUIET_FAN], [PERF_PUMP, PERF_FAN]], floors: [Channel::Pump.floor(), Channel::Fan.floor()], version: env!("CARGO_PKG_VERSION"),
+        imported: app.imported.lock().unwrap().clone(), screens: [bars(Source::Cpu, Source::Gpu, [[120, 214, 235], [255, 176, 92]], [255; 3]), duo(Source::Cpu, Source::Gpu, [[120, 214, 235], [255, 176, 92]], [255; 3]), big(Source::Cpu, Source::Gpu, [255; 3]), single(Source::Liquid, [120, 214, 235], [255; 3])], presets: [[QUIET_PUMP, QUIET_FAN], [PERF_PUMP, PERF_FAN]], floors: [Channel::Pump.floor(), Channel::Fan.floor()], version: env!("CARGO_PKG_VERSION"),
     }
 }
 #[tauri::command]

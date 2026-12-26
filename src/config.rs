@@ -16,7 +16,7 @@ pub enum Source { Cpu, Gpu, Liquid, Pump, Fan, Clock, Text, Line }
 /// Forme d'une jauge : anneau complet ou moitie d'ecran.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Shape { Full, Left, Right }
+pub enum Shape { Full, Left, Right, Bar }
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum View { Custom, Native }
@@ -31,10 +31,21 @@ impl Default for Item { fn default() -> Self { Item { source: Source::Cpu, gauge
 #[serde(rename_all = "camelCase", default)]
 pub struct Screen { pub view: View, pub items: Vec<Item>, pub background: Rgb, pub brightness: u8, pub rotation: u8 }
 impl Default for Screen {
-    fn default() -> Self { Screen { view: View::Custom, items: duo(Source::Cpu, Source::Gpu, [[120, 214, 235], [255, 176, 92]], [255; 3]), background: [0; 3], brightness: 60, rotation: 0 } }
+    fn default() -> Self { Screen { view: View::Custom, items: bars(Source::Cpu, Source::Gpu, [[120, 214, 235], [255, 176, 92]], [255; 3]), background: [0; 3], brightness: 60, rotation: 0 } }
 }
 fn name(s: Source) -> &'static str { match s { Source::Cpu => "CPU", Source::Gpu => "GPU", Source::Liquid => "LIQ", Source::Pump => "POMPE", Source::Fan => "VENT", _ => "" } }
-/// Presentation par defaut : deux mesures cote a cote, une jauge par moitie d'ecran.
+/// Presentation par defaut : une mesure en haut, une en bas, leurs barres au milieu. Occupe toute la dalle carree.
+pub fn bars(a: Source, b: Source, colors: [Rgb; 2], text: Rgb) -> Vec<Item> {
+    let mut v = vec![];
+    for (s, color, bar, y, label, deg) in [(a, colors[0], 109.0, 48.0, 86.0, 24.0), (b, colors[1], 131.0, 192.0, 154.0, 168.0)] {
+        v.push(Item { source: s, gauge: true, shape: Shape::Bar, y: bar, size: 238.0, thick: 16.0, color, ..Default::default() });
+        v.push(Item { source: s, unit: false, x: 141.0, y, size: 128.0, color: text, ..Default::default() });
+        v.push(Item { source: Source::Text, x: 226.0, y: deg, size: 60.0, color: text, text: "°".into(), ..Default::default() });
+        v.push(Item { source: Source::Text, x: 32.0, y: label, size: 31.0, color: text, text: name(s).into(), ..Default::default() });
+    }
+    v
+}
+/// Deux mesures cote a cote, une jauge par moitie d'ecran.
 pub fn duo(a: Source, b: Source, colors: [Rgb; 2], text: Rgb) -> Vec<Item> {
     let dim = |k: f32| text.map(|v| (v as f32 * k) as u8);
     let mut v = vec![Item { source: Source::Line, size: 74.0, y: 121.0, thick: 2.0, color: dim(0.14), ..Default::default() }];
@@ -45,22 +56,18 @@ pub fn duo(a: Source, b: Source, colors: [Rgb; 2], text: Rgb) -> Vec<Item> {
     }
     v
 }
-/// Deux mesures l'une sur l'autre : les chiffres touchent le bord de l'ecran rond.
-pub fn big(a: Source, b: Source, colors: [Rgb; 2], text: Rgb) -> Vec<Item> {
-    let mut v = vec![];
-    // La jauge entoure toute la dalle, il n'y a de place que pour celle de la premiere mesure.
-    v.push(Item { source: a, gauge: true, size: 239.0, color: colors[0], ..Default::default() });
-    for (s, y, ly) in [(a, 69.4, 108.5), (b, 170.6, 131.5)] {
-        v.push(Item { source: s, unit: false, y, size: 137.0, color: text, ..Default::default() });
-        v.push(Item { source: Source::Text, x: 25.0, y: ly, size: 18.0, color: text, text: name(s).into(), ..Default::default() });
-    }
-    v
+/// Deux mesures l'une sur l'autre, sans rien d'autre que leur nom : les plus grands chiffres possibles.
+pub fn big(a: Source, b: Source, text: Rgb) -> Vec<Item> {
+    [(a, 59.5, 104.0), (b, 180.5, 136.0)].into_iter().flat_map(|(s, y, ly)| [
+        Item { source: s, unit: false, x: 147.0, y, size: 160.0, color: text, ..Default::default() },
+        Item { source: Source::Text, x: 28.0, y: ly, size: 27.0, color: text, text: name(s).into(), ..Default::default() },
+    ]).collect()
 }
 pub fn single(a: Source, color: Rgb, text: Rgb) -> Vec<Item> {
     vec![
-        Item { source: a, gauge: true, size: 239.0, color, ..Default::default() },
-        Item { source: a, unit: false, y: 108.0, size: 187.0, color: text, ..Default::default() },
-        Item { source: Source::Text, y: 206.0, size: 25.0, color: text, text: name(a).into(), ..Default::default() },
+        Item { source: a, unit: false, y: 86.0, size: 224.0, color: text, ..Default::default() },
+        Item { source: a, gauge: true, shape: Shape::Bar, y: 190.0, size: 238.0, thick: 18.0, color, ..Default::default() },
+        Item { source: Source::Text, y: 221.0, size: 34.0, color: text, text: name(a).into(), ..Default::default() },
     ]
 }
 
@@ -152,7 +159,7 @@ pub fn from_cam(cooling: &Value, lighting: &Value, master: &Value) -> Result<(Co
         let colors: [Rgb; 2] = std::array::from_fn(|i| color(&m["visualizationColors"][i]).unwrap_or([120, 214, 235]));
         let text = color(&m["reading1"]["reading"]["color"]).unwrap_or([255; 3]);
         match (m["infographicMode"].as_str(), first) {
-            (Some("DualInfographic"), Some(a)) => s.items = duo(a, source(&m["reading2"]).unwrap_or(Source::Liquid), colors, text),
+            (Some("DualInfographic"), Some(a)) => s.items = bars(a, source(&m["reading2"]).unwrap_or(Source::Liquid), colors, text),
             (Some("InfographicLCD"), Some(a)) => s.items = single(a, colors[0], text),
             _ => { s.view = View::Native; notes.push("Écran : les images et GIF ne sont pas repris, l'affichage d'origine du liquide est utilisé.".into()); }
         }
@@ -195,7 +202,7 @@ mod tests {
         let (c, notes) = from_cam(&cooling(mode("Performance", "Liquid"), mode("Custom", "Liquid")), &lighting(), &master()).unwrap();
         assert_eq!(c.pump, PERF_PUMP);
         assert_eq!(c.fan, [63, 63, 63, 63, 63, 79, 88, 96, 100]);
-        assert_eq!(c.screen.items, duo(Source::Cpu, Source::Gpu, [[0x6B, 0, 0xDE], [0xD6, 0, 0xBF]], [255; 3]));
+        assert_eq!(c.screen.items, bars(Source::Cpu, Source::Gpu, [[0x6B, 0, 0xDE], [0xD6, 0, 0xBF]], [255; 3]));
         assert_eq!((c.screen.brightness, c.screen.rotation), (80, 1));
         assert!(!c.accepted, "l'avertissement doit rester a accepter");
         assert_eq!(notes, Vec::<String>::new());

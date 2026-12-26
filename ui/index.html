@@ -56,14 +56,14 @@
       <div class="row" id="r-text"><label for="i-text">Texte</label><input type="text" id="i-text" maxlength="24"></div>
       <div class="row" id="r-src"><label for="i-src">Mesure suivie</label><select id="i-src"></select></div>
       <div class="row"><label for="i-size">Taille</label><input type="range" id="i-size" min="8" max="400"><output id="i-size-o"></output><button class="btn" id="max">Au maximum</button></div>
-      <div class="row" id="r-shape"><label for="i-shape">Forme</label><select id="i-shape"><option value="full">Anneau complet</option><option value="left">Moitié gauche</option><option value="right">Moitié droite</option></select></div>
+      <div class="row" id="r-shape"><label for="i-shape">Forme</label><select id="i-shape"><option value="full">Anneau complet</option><option value="left">Moitié gauche</option><option value="right">Moitié droite</option><option value="bar">Barre</option></select></div>
       <div class="row" id="r-thick"><label for="i-thick">Épaisseur</label><input type="range" id="i-thick" min="1" max="60"><output id="i-thick-o"></output></div>
       <label class="row" id="r-unit">Afficher le signe °<input type="checkbox" id="i-unit"></label>
       <div class="row"><label for="i-color">Couleur</label><input type="color" id="i-color"><button class="btn" id="center">Centrer</button><button class="btn" id="front">Premier plan</button><button class="btn" id="del">Supprimer</button></div>
     </div>
     <div class="grow"></div>
     <div class="row"><label for="back">Fond</label><input type="color" id="back"><button class="btn" id="undo" disabled>Annuler</button></div>
-    <div class="row"><label>Modèles</label><button class="btn" id="m0">Double</button><button class="btn" id="m1">Grands chiffres</button><button class="btn" id="m2">Simple</button></div>
+    <div class="row"><label>Modèles</label><button class="btn" id="m0">Barres</button><button class="btn" id="m1">Cercles</button><button class="btn" id="m2">Grands chiffres</button><button class="btn" id="m3">Simple</button></div>
   </section>
 </main>
 <div id="toast" role="status" hidden></div>
