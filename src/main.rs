@@ -22,7 +22,7 @@ use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindow, Webv
 
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Live { link: &'static str, message: String, model: String, status: Option<Status>, cpu: Option<f32>, gpu: Option<f32>, cpu_note: String, screen_note: String, alarm: Option<&'static str> }
+struct Live { link: &'static str, message: String, model: String, status: Option<Status>, cpu: Option<f32>, gpu: Option<f32>, cpu_note: String, screen_note: String, alarm: Option<&'static str>, no_fan: bool, no_screen: bool, no_draw: bool }
 enum Msg { Changed, Quit }
 struct Shared { config: Mutex<Config>, live: Mutex<Live>, frame: Mutex<Vec<u8>> }
 struct App { shared: Arc<Shared>, tx: Sender<Msg>, join: Mutex<Option<std::thread::JoinHandle<()>>>, path: PathBuf, imported: Mutex<Option<Vec<String>>>, painter: Arc<Painter> }
@@ -37,7 +37,7 @@ use screen::{Painter, Values};
 
 fn values(l: &Live) -> Values {
     let s = l.status;
-    Values { cpu: l.cpu, gpu: l.gpu, liquid: s.and_then(|s| s.liquid), pump: s.map(|s| s.pump_rpm as f32), fan: s.map(|s| s.fan_rpm as f32), clock: temps::clock() }
+    Values { cpu: l.cpu, gpu: l.gpu, liquid: s.and_then(|s| s.liquid), pump: s.map(|s| s.pump_rpm as f32), fan: s.and_then(|s| s.fan_rpm).map(f32::from), clock: temps::clock() }
 }
 impl Engine {
     fn turn(&mut self, cfg: &Config) -> Res<Status> {
@@ -45,7 +45,11 @@ impl Engine {
             let c = Cooler::open()?;
             self.applied = None;
             self.guard = Guard::default();
-            self.shared.live.lock().unwrap().model = format!("{} ({}.{}.{})", c.name, c.firmware[0], c.firmware[1], c.firmware[2]);
+            {
+                let mut l = self.shared.live.lock().unwrap();
+                l.model = format!("{} ({}.{}.{})", c.name, c.firmware[0], c.firmware[1], c.firmware[2]);
+                (l.no_fan, l.no_screen, l.no_draw) = (!c.family.has_fan(), !c.family.has_screen(), !c.can_draw());
+            }
             self.cooler = Some(c);
         }
         let c = self.cooler.as_ref().unwrap();
@@ -62,7 +66,7 @@ impl Engine {
         Ok(s)
     }
     fn screen(&mut self, cfg: &Config) {
-        let native = cfg.screen.view == View::Native;
+        let native = cfg.screen.view == View::Native || self.shared.live.lock().unwrap().no_draw;
         let shown = if native { Screen { items: single(Source::Liquid, [143, 224, 240], [255; 3]), ..cfg.screen.clone() } } else { cfg.screen.clone() };
         let frame = self.painter.draw(&shown, &values(&self.shared.live.lock().unwrap()));
         *self.shared.frame.lock().unwrap() = frame.clone();
@@ -82,7 +86,7 @@ impl Engine {
             Ok(())
         };
         let note = match go() {
-            Ok(()) if !native && !c.can_draw() => "Ce modèle garde son affichage d'origine.".into(),
+            Ok(()) if c.family.has_screen() && !c.can_draw() => "Sur ce modèle, l'écran garde son affichage d'origine. La luminosité et l'orientation restent réglables.".into(),
             Ok(()) => String::new(),
             // Une panne d'ecran ne doit jamais gener le refroidissement.
             Err(e) => { self.drawn.clear(); self.retry_screen = Instant::now() + Duration::from_secs(10); format!("Écran : {e}.") }

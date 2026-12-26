@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0}body{width:1280px;height:400px;overflow:hidden;background:#0c1114;color:#eef5f6;font-family:Bahnschrift,"Segoe UI",sans-serif;position:relative}
+canvas{position:absolute;left:0;top:0;width:1280px}
+.txt{position:absolute;left:72px;top:50%;transform:translateY(-52%)}
+h1{font-size:152px;line-height:.9;font-weight:600;font-stretch:75%;letter-spacing:-3px}
+p{font-size:29px;line-height:1.35;margin-top:22px;color:#b9c8cc;font-stretch:88%}
+body.tall{height:640px}body.tall h1{font-size:190px}body.tall p{font-size:36px}
+</style>
+<canvas id="c"></canvas>
+<div class="txt"><h1>Givre</h1><p>Pompe, ventilateurs et écran<br>de votre watercooling Kraken.</p></div>
+<script>
+// Givre qui pousse depuis le bord d'un ecran rond. Dessin original, genere ici.
+const W=1280,H=+(location.hash.slice(1)||400),c=document.getElementById('c');c.width=W*2;c.height=H*2;const g=c.getContext('2d');g.scale(2,2);
+if(H>500)document.body.className='tall';
+let s=11;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+const R=H>500?212:148,X=W-R-(H>500?120:150),Y=H/2;
+const glow=g.createRadialGradient(X,Y,R*.8,X,Y,R*2.6);glow.addColorStop(0,'rgba(110,190,210,.20)');glow.addColorStop(1,'rgba(110,190,210,0)');g.fillStyle=glow;g.fillRect(0,0,W,H);
+g.lineCap='round';
+function branch(x,y,a,l,d){ // branches a 60 degres, comme un cristal de glace
+  const n=Math.max(3,Math.round(l/11));let px=x,py=y;
+  for(let i=1;i<=n;i++){const t=i/n,q=a+(rnd()-.5)*.05,nx=px+Math.cos(q)*l/n,ny=py+Math.sin(q)*l/n;
+    g.strokeStyle=`rgba(${190+d*-14},${232-d*6},242,${(.85-.62*t)*(1-d*.2)})`;g.lineWidth=Math.max(.45,(2.3-d*.75)*(1-t*.7));
+    g.beginPath();g.moveTo(px,py);g.lineTo(nx,ny);g.stroke();px=nx;py=ny;
+    if(d<3&&i<n){const m=l*(1-t)*(.34+rnd()*.24);if(m>5)for(const k of[-1,1])if(rnd()>.12)branch(px,py,a+k*Math.PI/3,m,d+1)}}
+}
+const N=30;for(let i=0;i<N;i++){const a=i/N*Math.PI*2+rnd()*.12;const left=Math.cos(a)<-.35;branch(X+Math.cos(a)*(R+7),Y+Math.sin(a)*(R+7),a,(left?52:88)*(.6+rnd()*.9)*(H>500?1.35:1),0)}
+// ecran
+g.fillStyle='#05080a';g.beginPath();g.arc(X,Y,R+8,0,7);g.fill();g.strokeStyle='rgba(200,235,243,.75)';g.lineWidth=1.5;g.stroke();
+const k=R/120,arc=(f,t,col)=>{g.strokeStyle=col;g.lineWidth=12*k;g.beginPath();g.arc(X,Y,108*k,(f-90)*Math.PI/180,(t-90)*Math.PI/180);g.stroke()};
+arc(190,350,'#22292b');arc(10,170,'#22292b');arc(190,252,'#8fe0f0');arc(128,170,'#ffb05c');
+g.textAlign='center';g.textBaseline='alphabetic';
+for(const[x,v,n]of[[70,'47°','CPU'],[174,'38°','GPU']]){g.fillStyle='#fff';g.font=`400 ${50*k}px Bahnschrift`;g.fillText(v,X+(x-120)*k,Y+13*k);g.fillStyle='#aab5b8';g.font=`400 ${17*k}px Bahnschrift`;g.fillText(n,X+(x-122)*k,Y+40*k)}
+g.fillStyle='#2b3335';g.fillRect(X-k,Y-36*k,2*k,74*k);
+</script>

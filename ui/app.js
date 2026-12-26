@@ -40,7 +40,7 @@ function build() {
   draw(shown = [...cfg[ch]]); now();
 }
 function draw(c) {
-  $('curve').setAttribute('d', path(c)); $('fill').setAttribute('d', path(c) + `L${X(60)} ${Y(0)}L${X(20)} ${Y(0)}Z`); $('other').setAttribute('d', path(cfg[ch === 'pump' ? 'fan' : 'pump']));
+  $('curve').setAttribute('d', path(c)); $('fill').setAttribute('d', path(c) + `L${X(60)} ${Y(0)}L${X(20)} ${Y(0)}Z`); $('other').setAttribute('d', live?.noFan ? '' : path(cfg[ch === 'pump' ? 'fan' : 'pump']));
   c.forEach((v, i) => { for (const p of 'hd') $(p + i).setAttribute('cy', Y(v)); $('v' + i).setAttribute('y', Y(v) - 14); $('v' + i).textContent = Math.round(v); $('d' + i).setAttribute('aria-valuenow', Math.round(v)); });
 }
 // La courbe glisse vers ses nouvelles valeurs au lieu de sauter.
@@ -192,7 +192,8 @@ function paint() {
   $('link').textContent = live.link === 'ok' ? live.model + ' connecté' : live.link === 'cam' ? 'NZXT CAM est ouvert. Quittez-le près de l\'horloge pour que Givre prenne le relais.' : live.message;
   $('alarm').hidden = !live.alarm; if (live.alarm) $('alarm').textContent = ALARM[live.alarm];
   $('screen-note').textContent = live.screenNote; $('cpu-note').textContent = live.cpuNote; $('elevate').hidden = $('cpu-on').hidden = !/administrateur/.test(live.cpuNote);
-  $('hint').textContent = s ? `En ce moment : pompe à ${s.pumpDuty} %, ventilateurs à ${s.fanDuty} %.` : '';
+  $('hint').textContent = !s ? '' : s.pumpDuty == null ? 'Ce modèle n\'indique pas le pourcentage appliqué, seulement les tours par minute.' : `En ce moment : pompe à ${s.pumpDuty} %` + (s.fanDuty == null ? '. Les ventilateurs se règlent dans le BIOS de la carte mère.' : `, ventilateurs à ${s.fanDuty} %.`);
+  models();
   now();
 }
 function blit(id, b) {
@@ -202,6 +203,14 @@ function blit(id, b) {
   g.putImageData(m, 0, 0);
 }
 const lcd = async () => $('p-edit').hidden ? blit('lcd', await call('frame')) : grab || render();
+// L'interface ne montre que ce que le modele branche sait faire.
+let shape = '';
+function models() {
+  const k = [live.noFan, live.noScreen, live.noDraw].join(); if (k === shape) return; shape = k;
+  $('r-fan').hidden = $('chan').hidden = live.noFan; if (live.noFan && ch === 'fan') { ch = 'pump'; marks(); }
+  $('p-cool').classList.toggle('bare', live.noScreen); $('page').hidden = $('edit').hidden = $('view').hidden = live.noDraw;
+  if (live.noDraw && !$('p-edit').hidden) page('cool'); if (!$('p-cool').hidden) build();
+}
 async function load() { snap = await call('snapshot'); cfg = snap.config; live = snap.live; screenUi(); marks(); }
 async function start() {
   await load(); page('cool'); build(); paint(); await lcd().catch(() => {});

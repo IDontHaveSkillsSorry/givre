@@ -7,3 +7,5 @@
 Les polices viennent de Windows et ne sont pas redistribuées.
 
 NZXT CAM n'a pas été décompilé. Sa courbe « Performance » et ses réglages ont été relevés dans les fichiers de réglages et journaux de l'utilisateur.
+
+Les exemples de messages utilisés dans les tests des Kraken X et Z viennent des tests de liquidctl.
