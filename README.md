@@ -26,6 +26,7 @@ Les températures du processeur et de la carte graphique sur les images sont des
 - Températures du liquide, du processeur et de la carte graphique, vitesses de la pompe et des ventilateurs.
 - Courbes séparées pour la pompe et les ventilateurs, selon la température du liquide.
 - Éditeur d'écran libre : températures, vitesses, heure, texte et jauges, où vous voulez, à la taille et dans la couleur que vous voulez.
+- Tracé des deux dernières minutes pour chaque température et chaque vitesse, tant que la fenêtre est ouverte.
 - Reprise des réglages de NZXT CAM au premier lancement. Ses fichiers sont lus, jamais modifiés.
 - Aucun compte, aucune publicité, aucune connexion à Internet.
 

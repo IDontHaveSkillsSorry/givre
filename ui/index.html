@@ -1,11 +1,31 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><title>Givre</title><link rel="stylesheet" href="style.css"></head>
+<html lang="fr"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>Givre</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<header class="bar" data-tauri-drag-region>
-  <span class="brand" data-tauri-drag-region>Givre</span><span id="link" role="status"></span><div class="grow" data-tauri-drag-region></div>
-  <div class="seg" id="page" role="group" aria-label="Page"><button data-v="cool">Refroidissement</button><button data-v="edit">Écran</button></div>
+<svg hidden aria-hidden="true">
+  <symbol id="s-cpu" viewBox="0 0 16 16"><path d="M4 4h8v8H4zM6.5 1.5V4M9.5 1.5V4M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/></symbol>
+  <symbol id="s-gpu" viewBox="0 0 16 16"><path d="M1.5 2.5v11M1.5 4h13v7h-13M4 11v2h4v-2"/><circle cx="9.5" cy="7.5" r="1.8"/></symbol>
+  <symbol id="s-liquid" viewBox="0 0 16 16"><path d="M8 1.8c2.6 3.2 4.2 5.400 4.200 7.900a4.200 4.200 0 0 1-8.400 0C3.800 7.200 5.400 5 8 1.800z"/></symbol>
+  <symbol id="s-pump" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.300 5.200 11 8l-4.700 2.800z"/></symbol>
+  <symbol id="s-fan" viewBox="0 0 16 16"><circle cx="8" cy="8" r="1.400"/><path d="M8 6.600C6.200 4.800 6.800 2 9.200 1.800c2 0 2 2.800-.2 5M9.400 8c1.800-1.800 4.600-1.200 4.800 1.200 0 2-2.800 2-5-.2M8 9.400c1.800 1.800 1.200 4.600-1.200 4.800-2 0-2-2.800.2-5M6.600 8C4.800 9.800 2 9.200 1.800 6.800c0-2 2.800-2 5 .2"/></symbol>
+  <symbol id="s-turbine" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 8c0-2 1-3.500 3-4M8 8c1.700 1 2.500 2.600 2 4.600M8 8c-1.700 1-3.500.9-5-.6"/></symbol>
+  <symbol id="s-screen" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.200"/><path d="M5.500 5.500h5v5h-5z"/></symbol>
+  <symbol id="s-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.500V8l2.500 1.700"/></symbol>
+  <symbol id="s-text" viewBox="0 0 16 16"><path d="M3 4.500V3h10v1.500M8 3v10M6 13h4"/></symbol>
+  <symbol id="s-line" viewBox="0 0 16 16"><path d="M2 8h12"/></symbol>
+  <symbol id="s-gauge" viewBox="0 0 16 16"><path d="M3.700 12.300a6 6 0 1 1 8.600 0M8 8l2.500-2.500"/></symbol>
+  <symbol id="s-gear" viewBox="0 0 16 16"><path d="M2 4.500h6M12 4.500h2M2 11.500h2M8 11.500h6"/><circle cx="10" cy="4.500" r="2"/><circle cx="6" cy="11.500" r="2"/></symbol>
+  <symbol id="s-turn" viewBox="0 0 16 16"><path d="M13.500 8A5.500 5.500 0 1 1 11.700 3.900M12 1.500v2.700H9.300"/></symbol>
+  <symbol id="s-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="s-undo" viewBox="0 0 16 16"><path d="M5.500 2.500 2.500 5.500l3 3M2.500 5.500H9a4 4 0 0 1 0 8H5"/></symbol>
+</svg>
+<aside class="nav" data-tauri-drag-region>
+  <div class="brand" data-tauri-drag-region><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><path d="M14 2v24M3.600 8l20.800 12M24.400 8 3.600 20M14 7.500 10.800 4.500M14 7.500l3.200-3M14 20.500l-3.200 3M14 20.500l3.200 3M8.400 10.800l-4.200 1.100M8.400 10.800 7.300 6.600M19.600 17.200l4.200-1.100M19.600 17.200l1.100 4.200M19.600 10.800l4.200 1.100M19.600 10.800l1.100-4.200M8.400 17.200l-4.200-1.100M8.400 17.200l-1.100 4.200"/></svg><span>Givre</span></div>
+  <div id="page" role="group" aria-label="Page">
+    <button data-v="cool" title="Refroidissement"><svg class="i"><use href="#s-fan"/></svg><span>Refroidissement</span></button>
+    <button data-v="edit" id="nav-edit" title="Écran"><svg class="i"><use href="#s-screen"/></svg><span>Écran</span></button>
+  </div>
   <div class="menu-wrap">
-    <button class="btn square ic" id="settings-btn" aria-label="Réglages" aria-expanded="false" aria-controls="settings">&#xE713;</button>
+    <button id="settings-btn" title="Réglages" aria-expanded="false" aria-controls="settings"><svg class="i"><use href="#s-gear"/></svg><span>Réglages</span></button>
     <div class="pop" id="settings" hidden>
       <div class="line"><span>Lancer avec Windows<small>Copie Givre dans Program Files, demande une autorisation</small></span><button class="switch" id="autostart" role="switch" aria-checked="false" aria-label="Lancer avec Windows"><i></i></button></div>
       <button class="btn wide" id="import">Reprendre mes réglages NZXT CAM</button>
@@ -16,25 +36,26 @@
       <p class="note legal">Givre <span id="version"></span>, logiciel libre (GPL-3.0) fourni sans garantie. Projet indépendant, ni affilié à NZXT ni approuvé par NZXT. NZXT, CAM et Kraken sont des marques de leur propriétaire.</p>
     </div>
   </div>
-  <button class="win ic" id="min" aria-label="Réduire">&#xE921;</button><button class="win ic" id="close" aria-label="Fermer la fenêtre">&#xE8BB;</button>
+  <div class="grow" data-tauri-drag-region></div>
+  <div class="temps">
+    <div><span>Processeur</span><b id="cpu">--</b><svg class="spark" id="h-cpu" viewBox="0 0 119 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+    <div><span>Carte graphique</span><b id="gpu">--</b><svg class="spark" id="h-gpu" viewBox="0 0 119 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+  </div>
+  <p id="link" role="status"></p>
+</aside>
+<div class="body">
+<header class="bar" data-tauri-drag-region><h1 id="title" data-tauri-drag-region>Refroidissement</h1><div class="grow" data-tauri-drag-region></div>
+  <button class="win" id="min" aria-label="Réduire">&#xE921;</button><button class="win" id="close" aria-label="Fermer la fenêtre">&#xE8BB;</button>
 </header>
 <div id="alarm" role="alert" hidden></div>
+<div id="offline" role="status" hidden></div>
 <main id="p-cool">
-  <section class="lcd" aria-label="Écran du Kraken">
-    <div class="glass"><canvas id="lcd" width="240" height="240"></canvas></div>
-    <div class="seg" id="view" role="group" aria-label="Affichage"><button data-v="custom">Personnalisé</button><button data-v="native">D'origine</button></div>
-    <button class="btn" id="edit">Modifier l'écran</button>
-    <div class="row"><label for="bri">Luminosité</label><input type="range" id="bri" min="0" max="100"><output id="bri-o"></output></div>
-    <button class="btn" id="turn"><span class="ic" aria-hidden="true">&#xE7AD;</span>Pivoter l'écran</button>
-    <p class="note" id="screen-note"></p>
-    <button class="btn" id="cpu-on" hidden>Activer la température CPU</button>
+  <section class="read">
+    <div class="card tile t-liquid"><span><svg class="i"><use href="#s-liquid"/></svg>Liquide</span><b id="liquid">--</b><svg class="spark" id="h-liquid" viewBox="0 0 119 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+    <div class="card tile t-pump"><span><svg class="i spin" id="spin-pump"><use href="#s-turbine"/></svg>Pompe<em id="pump-d"></em></span><b id="pump">--</b><small>tr/min</small><svg class="spark" id="h-pump" viewBox="0 0 119 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+    <div class="card tile t-fan" id="r-fan"><span><svg class="i spin" id="spin-fan"><use href="#s-fan"/></svg>Ventilateurs<em id="fan-d"></em></span><b id="fan">--</b><small>tr/min</small><svg class="spark" id="h-fan" viewBox="0 0 119 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
   </section>
-  <section class="cool">
-    <div class="read">
-      <div class="big"><b id="liquid">--</b><span>Liquide</span></div>
-      <div><b id="pump">--</b><span>Pompe, tr/min</span></div><div id="r-fan"><b id="fan">--</b><span>Ventilateurs, tr/min</span></div>
-      <div><b id="cpu">--</b><span>Processeur</span></div><div><b id="gpu">--</b><span>Carte graphique</span></div>
-    </div>
+  <section class="card sheet">
     <div class="tools">
       <div class="seg" id="chan" role="group" aria-label="Courbe à régler"><button data-v="pump">Pompe</button><button data-v="fan">Ventilateurs</button></div>
       <div class="grow"></div>
@@ -43,29 +64,48 @@
     <svg id="plot" role="group" aria-label="Vitesse selon la température du liquide"></svg>
     <p class="note" id="hint"></p>
   </section>
+  <section class="card lcd" aria-label="Écran du Kraken">
+    <div class="head"><img src="tete.webp" alt="" draggable="false"><canvas id="lcd" width="240" height="240"></canvas></div>
+    <button class="btn main" id="edit">Modifier l'écran</button>
+    <div class="fields">
+      <div class="row" id="r-view"><span>Affichage</span><div class="seg" id="view" role="group" aria-label="Affichage"><button data-v="custom">Personnalisé</button><button data-v="native">D'origine</button></div></div>
+      <div class="row"><label for="bri">Luminosité</label><input type="range" id="bri" min="0" max="100"><output id="bri-o"></output></div>
+      <div class="row"><span>Orientation</span><button class="btn" id="turn"><svg class="i"><use href="#s-turn"/></svg>Pivoter</button></div>
+      <p class="note" id="screen-note"></p>
+      <button class="btn" id="cpu-on" hidden>Activer la température CPU</button>
+    </div>
+  </section>
 </main>
 <main id="p-edit" hidden>
-  <section class="stage-wrap">
-    <div class="stage"><canvas id="big" width="240" height="240"></canvas><svg id="hits" viewBox="0 0 240 240" role="group" aria-label="Éléments de l'écran"></svg></div>
-    <p class="note">Glissez pour déplacer. Tirez un coin ou tournez la molette pour changer la taille.</p>
+  <section class="card layers">
+    <div class="top"><h2>Éléments</h2><div class="menu-wrap"><button class="btn" id="add-btn" aria-expanded="false" aria-controls="add"><svg class="i"><use href="#s-plus"/></svg>Ajouter</button><div class="pop" id="add" hidden></div></div></div>
+    <div id="list"></div><p class="note" id="none">L'écran est vide. Ajoutez un premier élément.</p>
+    <div class="row back"><label for="back">Fond</label><input type="color" id="back"></div>
   </section>
-  <section class="side">
-    <h2>Ajouter</h2><div class="chips" id="add"></div>
-    <h2>Sur l'écran</h2><div class="chips" id="list"></div><p class="note" id="none">L'écran est vide. Ajoutez un élément ci-dessus.</p>
+  <section class="card stage-wrap">
+    <div class="stage-box"><div class="stage"><canvas id="big" width="240" height="240"></canvas><svg id="hits" viewBox="0 0 240 240" role="group" aria-label="Éléments de l'écran"></svg></div></div>
+    <div class="models" role="group" aria-label="Modèles">
+      <button id="m0"><canvas id="t0" width="240" height="240"></canvas>Barres</button><button id="m1"><canvas id="t1" width="240" height="240"></canvas>Cercles</button><button id="m2"><canvas id="t2" width="240" height="240"></canvas>Chiffres</button><button id="m3"><canvas id="t3" width="240" height="240"></canvas>Simple</button>
+    </div>
+  </section>
+  <section class="card side">
+    <div class="top"><h2 id="p-name">Propriétés</h2><button class="btn" id="undo" title="Annuler (Ctrl+Z)" disabled><svg class="i"><use href="#s-undo"/></svg>Annuler</button></div>
     <div id="props">
       <div class="row" id="r-text"><label for="i-text">Texte</label><input type="text" id="i-text" maxlength="24"></div>
-      <div class="row" id="r-src"><label for="i-src">Mesure suivie</label><select id="i-src"></select></div>
-      <div class="row"><label for="i-size">Taille</label><input type="range" id="i-size" min="8" max="400"><output id="i-size-o"></output><button class="btn" id="max">Au maximum</button></div>
+      <div class="row" id="r-src"><label for="i-src">Mesure</label><select id="i-src"></select></div>
       <div class="row" id="r-shape"><label for="i-shape">Forme</label><select id="i-shape"><option value="full">Anneau complet</option><option value="left">Moitié gauche</option><option value="right">Moitié droite</option><option value="bar">Barre</option></select></div>
+      <div class="row"><label for="i-size">Taille</label><input type="range" id="i-size" min="8" max="400"><output id="i-size-o"></output></div>
       <div class="row" id="r-thick"><label for="i-thick">Épaisseur</label><input type="range" id="i-thick" min="1" max="60"><output id="i-thick-o"></output></div>
-      <label class="row" id="r-unit">Afficher le signe °<input type="checkbox" id="i-unit"></label>
-      <div class="row"><label for="i-color">Couleur</label><input type="color" id="i-color"><button class="btn" id="center">Centrer</button><button class="btn" id="front">Premier plan</button><button class="btn" id="del">Supprimer</button></div>
+      <div class="row"><label for="i-color">Couleur</label><input type="color" id="i-color"></div>
+      <label class="row" id="r-unit"><span>Signe degré</span><input type="checkbox" id="i-unit"></label>
+      <div class="acts"><button class="btn" id="max">Taille maximale</button><button class="btn" id="center">Centrer</button><button class="btn" id="front">Premier plan</button><button class="btn del" id="del">Supprimer</button></div>
     </div>
+    <p class="note" id="tip">Sélectionnez un élément pour le régler.</p>
     <div class="grow"></div>
-    <div class="row"><label for="back">Fond</label><input type="color" id="back"><button class="btn" id="undo" disabled>Annuler</button></div>
-    <div class="row"><label>Modèles</label><button class="btn" id="m0">Barres</button><button class="btn" id="m1">Cercles</button><button class="btn" id="m2">Grands chiffres</button><button class="btn" id="m3">Simple</button></div>
+    <p class="note">Glissez pour déplacer. Tirez un coin ou tournez la molette pour changer la taille.</p>
   </section>
 </main>
+</div>
 <div id="toast" role="status" hidden></div>
 <dialog id="notice">
   <h1>Avant de commencer</h1>

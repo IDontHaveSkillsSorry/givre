@@ -10,10 +10,13 @@ const ALARM = {
 };
 const SRC = { cpu: 'Processeur', gpu: 'Carte graphique', liquid: 'Liquide', pump: 'Pompe', fan: 'Ventilateurs', clock: 'Heure', text: 'Texte', line: 'Trait' };
 let cfg, snap, live, ch = 'pump', drag = -1, shown, anim = 0, W = 0, H = 0;
-const STEPS = [20, 25, 30, 35, 40, 45, 50, 55, 60], M = { l: 40, r: 14, t: 26, b: 28 };
-const X = t => M.l + (t - 20) / 40 * (W - M.l - M.r), Y = v => M.t + (1 - v / 100) * (H - M.t - M.b);
+const STEPS = [20, 25, 30, 35, 40, 45, 50, 55, 60], M = { l: 44, r: 16, t: 42, b: 28 };
+const X = t => M.l + (t - 20) / 40 * (W - M.l - M.r), low = () => ch === 'pump' && (live?.noFan || cfg.fan[0] >= 50) ? 50 : 20, Y = v => M.t + (100 - v) / (100 - low()) * (H - M.t - M.b);
 const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''), rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const floor = () => snap.floors[ch === 'pump' ? 0 : 1];
+const deg1 = t => t.toFixed(1).replace('.', ',') + '°';
+const icon = n => { const s = el('svg', { class: 'i', 'aria-hidden': true }); el('use', { href: '#s-' + n }, s); return s; };
+const level = id => { const e = $(id); e.style.setProperty('--p', (e.value - e.min) / (e.max - e.min) * 100 + '%'); };
 function toast(t) { const e = $('toast'); e.hidden = true; e.offsetWidth; e.textContent = t; e.hidden = false; clearTimeout(e.t); e.t = setTimeout(() => e.hidden = true, 4500); }
 function el(n, a, p) { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p?.append(e); return e; }
 
@@ -23,24 +26,30 @@ const at = (c, t) => { const x = Math.max(0, Math.min(8, (t - 20) / 5)), i = Mat
 function build() {
   const s = $('plot'), r = s.getBoundingClientRect(); W = r.width; H = r.height;
   s.replaceChildren(); s.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  const d = el('defs', {}, s), g = el('linearGradient', { id: 'g', x1: 0, x2: 1, y1: 0, y2: 0 }, d);
-  for (const [o, c] of [[0, '#8fe0f0'], [.6, '#ffc46b'], [1, '#ff6b57']]) el('stop', { offset: o, 'stop-color': c, 'stop-opacity': .2 }, g);
-  for (const v of [0, 25, 50, 75, 100]) { el('line', { class: 'grid', x1: M.l, x2: W - M.r, y1: Y(v), y2: Y(v) }, s); el('text', { x: 0, y: Y(v) + 4 }, s).textContent = v + ' %'; }
-  for (const t of STEPS) el('text', { x: X(t), y: H - 6, 'text-anchor': 'middle' }, s).textContent = t + '°';
-  el('rect', { class: 'floor', x: M.l, width: W - M.l - M.r, y: Y(floor()), height: Y(0) - Y(floor()) }, s);
-  el('text', { x: M.l + 12, y: Y(floor()) + 20 }, s).textContent = 'Minimum de sécurité : ' + floor() + ' %';
-  el('path', { id: 'other', class: 'other' }, s); el('path', { id: 'fill', class: 'fill' }, s); el('path', { id: 'curve', class: 'curve' }, s);
-  const n = el('g', { id: 'now' }, s); el('line', { x1: 0, x2: 0, y1: M.t, y2: Y(0) }, n); el('circle', { r: 5 }, n);
+  s.setAttribute('class', ch);
+  // La couleur suit la voie reglee ; le trait vire au cuivre quand le liquide chauffe.
+  const defs = el('defs', {}, s), g = el('linearGradient', { id: 'g', gradientUnits: 'userSpaceOnUse', x1: X(20), x2: X(60), y1: 0, y2: 0 }, defs), f = el('linearGradient', { id: 'f', x1: 0, x2: 0, y1: 0, y2: 1 }, defs), z = el('pattern', { id: 'z', width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+  el('stop', { offset: .55, class: 'c' }, g); el('stop', { offset: 1, class: 'h' }, g); el('stop', { offset: 0, class: 'c', 'stop-opacity': .3 }, f); el('stop', { offset: 1, class: 'c', 'stop-opacity': 0 }, f); el('line', { x1: 0, x2: 0, y1: 0, y2: 7, class: 'hatch' }, z);
+  const L = low(), step = L === 50 ? 10 : 20, R = W - M.r;
+  for (const t of STEPS) { el('line', { class: 'grid', x1: X(t), x2: X(t), y1: M.t, y2: Y(L) }, s); el('text', { x: X(t), y: H - 6, 'text-anchor': 'middle' }, s).textContent = t + '°'; }
+  for (let v = L; v <= 100; v += step) { el('line', { class: 'grid', x1: M.l, x2: R, y1: Y(v), y2: Y(v) }, s); el('text', { x: 0, y: Y(v) + 4 }, s).textContent = v + ' %'; }
+  el('rect', { class: 'floor', x: M.l, width: R - M.l, y: Y(floor()), height: Y(L) - Y(floor()) }, s);
+  el('text', { x: X(59) - 8, y: Y(L) - 10, 'text-anchor': 'end' }, s).textContent = 'Minimum de sécurité : ' + floor() + ' %';
+  el('path', { id: 'other', class: 'other' }, s); el('text', { id: 'other-name', class: 'name', x: M.l + 14 }, s); el('path', { id: 'fill', class: 'fill' }, s);
+  el('rect', { class: 'full', x: X(59), width: R - X(59), y: M.t, height: Y(L) - M.t }, s); el('path', { id: 'curve', class: 'curve' }, s);
+  el('line', { id: 'duty', class: 'duty', x1: M.l, x2: M.l }, s);
+  const n = el('g', { id: 'now' }, s); el('line', { x1: 0, x2: 0, y1: 24, y2: Y(L) }, n); el('circle', { class: 'halo', r: 12 }, n); el('circle', { r: 5 }, n); el('rect', { class: 'chip', y: 1, height: 24, width: 112, rx: 12 }, n); el('text', { y: 17, 'text-anchor': 'middle' }, n);
   STEPS.forEach((t, i) => {
     el('text', { class: 'val', id: 'v' + i, x: X(t) }, s);
-    const h = el('circle', { class: 'hit', r: 20, id: 'h' + i, cx: X(t) }, s), k = el('circle', { class: 'dot', r: 7, id: 'd' + i, cx: X(t), tabindex: 0, role: 'slider', 'aria-label': `Vitesse à ${t} degrés`, 'aria-valuemin': floor(), 'aria-valuemax': 100 }, s);
+    const h = el('circle', { class: 'hit', r: 20, id: 'h' + i, cx: X(t) }, s), k = el('circle', { class: 'dot', r: 6, id: 'd' + i, cx: X(t), tabindex: 0, role: 'slider', 'aria-label': `Vitesse à ${t} degrés`, 'aria-valuemin': floor(), 'aria-valuemax': 100 }, s);
     for (const e of [h, k]) e.onpointerdown = ev => { drag = i; s.setPointerCapture(ev.pointerId); k.classList.add('on'); };
     k.onkeydown = e => { const v = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key]; if (v) { e.preventDefault(); set(i, cfg[ch][i] + v); push(true); } };
   });
   draw(shown = [...cfg[ch]]); now();
 }
 function draw(c) {
-  $('curve').setAttribute('d', path(c)); $('fill').setAttribute('d', path(c) + `L${X(60)} ${Y(0)}L${X(20)} ${Y(0)}Z`); $('other').setAttribute('d', live?.noFan ? '' : path(cfg[ch === 'pump' ? 'fan' : 'pump']));
+  $('curve').setAttribute('d', path(c)); $('fill').setAttribute('d', path(c) + `L${X(60)} ${Y(low())}L${X(20)} ${Y(low())}Z`); const k = ch === 'pump' ? 'fan' : 'pump', o = cfg[k], n = $('other-name');
+  $('other').setAttribute('d', live?.noFan ? '' : path(o)); n.textContent = live?.noFan ? '' : SRC[k]; n.setAttribute('y', Y(o[0]) + (o[0] > c[0] ? -9 : 17));
   c.forEach((v, i) => { for (const p of 'hd') $(p + i).setAttribute('cy', Y(v)); $('v' + i).setAttribute('y', Y(v) - 14); $('v' + i).textContent = Math.round(v); $('d' + i).setAttribute('aria-valuenow', Math.round(v)); });
 }
 // La courbe glisse vers ses nouvelles valeurs au lieu de sauter.
@@ -57,11 +66,14 @@ function set(i, v) {
   c[i] = v; for (let k = i + 1; k < 9; k++) c[k] = Math.max(c[k], v); for (let k = 0; k < i; k++) c[k] = Math.min(c[k], v);
   cancelAnimationFrame(anim); draw(shown = [...c]); now(); marks();
 }
-$('plot').onpointermove = e => { if (drag >= 0) { const r = $('plot').getBoundingClientRect(); set(drag, (1 - (e.clientY - r.top - M.t) / (H - M.t - M.b)) * 100); } };
+$('plot').onpointermove = e => { if (drag >= 0) { const r = $('plot').getBoundingClientRect(); set(drag, 100 - (e.clientY - r.top - M.t) / (H - M.t - M.b) * (100 - low())); } };
 $('plot').onpointerup = $('plot').onpointercancel = () => { if (drag >= 0) { $('d' + drag).classList.remove('on'); drag = -1; push(true); } };
 function now() {
-  const t = live?.status?.liquid, n = $('now'); if (!n) return; n.style.display = t ? '' : 'none'; if (!t) return;
-  n.style.transform = `translateX(${X(Math.max(20, Math.min(60, t)))}px)`; n.lastChild.setAttribute('cy', Y(at(cfg[ch], t)));
+  const t = live?.status?.liquid, n = $('now'); if (!n) return; n.style.display = $('duty').style.display = t ? '' : 'none'; if (!t) return;
+  const x = X(Math.max(20, Math.min(60, t))), v = at(cfg[ch], t), off = Math.max(M.l + 56, Math.min(W - 58, x)) - x, l = $('duty');
+  n.style.transform = `translateX(${x}px)`; for (const c of n.querySelectorAll('circle')) c.setAttribute('cy', Y(v));
+  n.querySelector('.chip').setAttribute('x', off - 56); n.lastChild.setAttribute('x', off); n.lastChild.textContent = deg1(t) + ' → ' + Math.round(v) + ' %';
+  l.setAttribute('x2', x); l.setAttribute('y1', Y(v)); l.setAttribute('y2', Y(v));
 }
 function marks() {
   const k = ch === 'pump' ? 0 : 1, same = a => a.every((v, i) => v === cfg[ch][i]), p = snap.presets.findIndex(x => same(x[k]));
@@ -75,7 +87,7 @@ let timer, rev = 0;
 function push(save) { const r = ++rev; clearTimeout(timer); timer = setTimeout(async () => { try { const c = await call('update', { config: cfg, save }); if (r === rev && drag < 0 && !grab) cfg = c; } catch (e) { toast('Réglage non enregistré : ' + e); } }, 60); }
 function screenUi() {
   const s = cfg.screen; for (const b of $('view').children) b.setAttribute('aria-pressed', b.dataset.v === s.view);
-  $('bri').value = s.brightness; $('bri-o').textContent = s.brightness + ' %'; $('back').value = hex(s.background);
+  $('bri').value = s.brightness; $('bri-o').textContent = s.brightness + ' %'; level('bri'); $('back').value = hex(s.background);
 }
 $('view').onclick = e => { const v = e.target.dataset.v; if (v) { cfg.screen.view = v; screenUi(); push(true); } };
 $('turn').onclick = () => { cfg.screen.rotation = (cfg.screen.rotation + 1) % 4; push(true); toast('Écran du Kraken pivoté d\'un quart de tour. L\'aperçu reste droit.'); };
@@ -107,11 +119,17 @@ function hits() {
 }
 function panel() {
   const i = items()[sel]; $('none').hidden = items().length > 0; $('props').hidden = !i;
-  $('list').replaceChildren(...items().map((i, n) => { const b = document.createElement('button'), d = document.createElement('i'); b.className = 'btn'; d.style.background = hex(i.color); b.append(d, label(i)); b.setAttribute('aria-pressed', n === sel); b.onclick = () => pick(n); return b; }));
+  $('tip').hidden = !!i; $('p-name').textContent = i ? label(i) : 'Propriétés';
+  // Le premier plan en haut de la liste, comme a l'ecran.
+  $('list').replaceChildren(...items().map((i, n) => {
+    const b = document.createElement('button'), t = document.createElement('span'), d = document.createElement('i');
+    t.textContent = label(i); d.style.background = hex(i.color); b.append(icon(i.gauge ? 'gauge' : i.source), t, d); b.setAttribute('aria-pressed', n === sel); b.onclick = () => pick(n); return b;
+  }).reverse());
+  $('list').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
   if (!i) return;
   $('r-text').hidden = i.gauge || i.source !== 'text'; $('r-src').hidden = $('r-shape').hidden = !i.gauge; $('r-thick').hidden = !i.gauge && i.source !== 'line'; $('r-unit').hidden = i.gauge || !['cpu', 'gpu', 'liquid'].includes(i.source);
   $('i-shape').value = i.shape; $('i-thick').value = i.thick; $('i-thick-o').textContent = Math.round(i.thick); $('i-unit').checked = i.unit;
-  if ($('i-text').value !== i.text) $('i-text').value = i.text; $('i-src').value = i.source; $('i-size').value = i.size; $('i-size-o').textContent = Math.round(i.size); $('i-color').value = hex(i.color);
+  if ($('i-text').value !== i.text) $('i-text').value = i.text; $('i-src').value = i.source; $('i-size').value = i.size; $('i-size-o').textContent = Math.round(i.size); $('i-color').value = hex(i.color); level('i-size'); level('i-thick');
 }
 function pick(n) { sel = n; panel(); hits(); }
 function changed(save = true) { panel(); render(); if (save) push(true); }
@@ -143,8 +161,8 @@ $('hits').onkeydown = e => {
 };
 const ADD = [['cpu'], ['gpu'], ['liquid'], ['pump'], ['fan'], ['clock'], ['text'], ['line'], ['cpu', true]];
 for (const [source, gauge = false] of ADD) {
-  const b = document.createElement('button'); b.className = 'btn'; b.textContent = gauge ? 'Jauge' : SRC[source];
-  b.onclick = () => { if (items().length >= 24) return toast('24 éléments au maximum.'); keep(); items().push({ source, gauge, shape: 'full', thick: gauge ? 12 : 2, unit: true, x: 120, y: 120, size: gauge ? 200 : source === 'text' ? 40 : 80, color: gauge ? [143, 224, 240] : [255, 255, 255], text: source === 'text' ? 'Texte' : '' }); sel = items().length - 1; changed(); if (source === 'text') { $('i-text').focus(); $('i-text').select(); } };
+  const b = document.createElement('button'); b.append(icon(gauge ? 'gauge' : source), gauge ? 'Jauge' : SRC[source]);
+  b.onclick = () => { shut(); if (items().length >= 24) return toast('24 éléments au maximum.'); keep(); items().push({ source, gauge, shape: 'full', thick: gauge ? 12 : 2, unit: true, x: 120, y: 120, size: gauge ? 200 : source === 'text' ? 40 : 80, color: gauge ? [143, 224, 240] : [255, 255, 255], text: source === 'text' ? 'Texte' : '' }); sel = items().length - 1; changed(); if (source === 'text') { $('i-text').focus(); $('i-text').select(); } };
   $('add').append(b);
 }
 for (const k of ['cpu', 'gpu', 'liquid', 'pump', 'fan']) $('i-src').add(new Option(SRC[k], k));
@@ -156,7 +174,7 @@ $('i-thick').onpointerdown = $('i-text').onfocus = $('i-size').onpointerdown = $
 $('i-text').oninput = e => { items()[sel].text = e.target.value; changed(); };
 $('i-size').oninput = e => { size(+e.target.value); changed(); };
 $('i-color').oninput = e => { items()[sel].color = rgb(e.target.value); changed(); };
-$('back').oninput = e => { cfg.screen.background = rgb(e.target.value); changed(); };
+$('back').oninput = e => { cfg.screen.background = rgb(e.target.value); changed(); thumbs(); };
 $('max').onclick = async () => { keep(); const i = items()[sel]; size(Math.floor(await call('fit', { item: i }))); changed(); };
 $('center').onclick = () => { keep(); const i = items()[sel]; i.x = i.y = 120; changed(); };
 $('front').onclick = () => { keep(); items().push(...items().splice(sel, 1)); sel = items().length - 1; changed(); };
@@ -165,36 +183,56 @@ $('del').onclick = () => { if (sel < 0) return; keep(); items().splice(sel, 1); 
 function undo() { const p = past.pop(); if (!p) return; cfg.screen = JSON.parse(p); sel = -1; $('undo').disabled = !past.length; screenUi(); changed(); }
 $('undo').onclick = undo;
 document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'z' && !$('p-edit').hidden && e.target.id !== 'i-text') { e.preventDefault(); undo(); } });
+// Apercus des modeles, dessines par Givre lui-meme avec les mesures du moment.
+async function thumbs() { for (let k = 0; k < 4; k++) try { blit('t' + k, await call('preview', { screen: { ...cfg.screen, items: snap.screens[k] } })); } catch { } }
 function page(v) {
-  $('p-cool').hidden = v !== 'cool'; $('p-edit').hidden = v !== 'edit'; for (const b of $('page').children) b.setAttribute('aria-pressed', b.dataset.v === v);
-  if (v === 'edit') { if (cfg.screen.view !== 'custom') { cfg.screen.view = 'custom'; screenUi(); push(true); } panel(); render(); }
+  $('title').textContent = v === 'cool' ? 'Refroidissement' : 'Éditeur d\'écran'; $('p-cool').hidden = v !== 'cool'; $('p-edit').hidden = v !== 'edit'; for (const b of $('page').children) b.setAttribute('aria-pressed', b.dataset.v === v);
+  if (v === 'edit') { if (cfg.screen.view !== 'custom') { cfg.screen.view = 'custom'; screenUi(); push(true); } panel(); render(); thumbs(); }
 }
-$('page').onclick = e => { if (e.target.dataset.v) page(e.target.dataset.v); }; $('edit').onclick = () => page('edit');
+$('page').onclick = e => { const b = e.target.closest('button'); if (b) page(b.dataset.v); }; $('edit').onclick = () => page('edit');
 $('bri').oninput = e => { cfg.screen.brightness = +e.target.value; screenUi(); push(true); };
 $('chan').onclick = e => { const v = e.target.dataset.v; if (v && v !== ch) { ch = v; const from = shown; build(); shown = from; morph(); marks(); } };
 $('preset').onclick = e => { const v = +e.target.dataset.v; if (v < 2) { cfg[ch] = [...snap.presets[v][ch === 'pump' ? 0 : 1]]; morph(); marks(); now(); push(true); } else if (v === 2) toast('Déplacez les points de la courbe pour créer votre réglage.'); };
-$('settings-btn').onclick = () => { const p = $('settings'); p.hidden = !p.hidden; $('settings-btn').setAttribute('aria-expanded', !p.hidden); };
-document.addEventListener('pointerdown', e => { if (!e.target.closest('.menu-wrap')) { $('settings').hidden = true; $('settings-btn').setAttribute('aria-expanded', false); } });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('settings').hidden = true; $('settings-btn').setAttribute('aria-expanded', false); } });
+const POPS = [['settings-btn', 'settings'], ['add-btn', 'add']];
+function shut(but) { for (const [b, p] of POPS) if (p !== but) { $(p).hidden = true; $(b).setAttribute('aria-expanded', false); } }
+for (const [b, p] of POPS) $(b).onclick = () => { shut(p); $(p).hidden = !$(p).hidden; $(b).setAttribute('aria-expanded', !$(p).hidden); };
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.menu-wrap')) shut(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 $('autostart').onclick = async e => { const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true'; b.disabled = true; try { await call('set_autostart', { on }); b.setAttribute('aria-checked', on); } catch (x) { toast('Démarrage automatique impossible : ' + x); } b.disabled = false; };
-$('import').onclick = async () => { try { const n = await call('import'); await load(); if ($('p-cool').hidden) { sel = -1; panel(); render(); } else morph(); toast(n.length ? n.join(' ') : 'Réglages NZXT CAM repris.'); } catch (x) { toast('' + x); } };
+$('import').onclick = async () => { try { const n = await call('import'); await load(); if ($('p-cool').hidden) { sel = -1; panel(); render(); } else build(); toast(n.length ? n.join(' ') : 'Réglages NZXT CAM repris.'); } catch (x) { toast('' + x); } };
 $('cpu-on').onclick = $('elevate').onclick = () => call('elevate').catch(x => toast('Relance impossible : ' + x));
 $('startup').onclick = () => call('startup_settings');
 $('min').onclick = () => T?.window.getCurrentWindow().minimize(); $('close').onclick = () => T?.window.getCurrentWindow().close();
 document.addEventListener('contextmenu', e => e.preventDefault());
 
 // ---------- mesures
+// Deux minutes de mesures, gardees seulement tant que la fenetre est ouverte.
+const past2 = { liquid: [], pump: [], fan: [], cpu: [], gpu: [] };
+function trace() {
+  const s = live.status, v = { liquid: s?.liquid, pump: s?.pumpRpm, fan: s?.fanRpm, cpu: live.cpu, gpu: live.gpu };
+  for (const k in v) {
+    const a = past2[k]; if (v[k] == null) a.length = 0; else a.push(v[k]); if (a.length > 120) a.shift();
+    const g = $('h-' + k); if (!g.firstChild) { el('path', { class: 'area' }, g); el('path', { class: 'trace' }, g); }
+    // Une echelle minimale evite de grossir un simple tremblement.
+    const lo = Math.min(...a), hi = Math.max(...a), span = Math.max(hi - lo, k === 'pump' || k === 'fan' ? 300 : 8), mid = (hi + lo) / 2;
+    const d = a.length < 2 ? '' : a.map((y, i) => (i ? 'L' : 'M') + (i / (a.length - 1) * 119).toFixed(1) + ' ' + (15 - (y - mid) / span * 24).toFixed(1)).join('');
+    g.lastChild.setAttribute('d', d); g.firstChild.setAttribute('d', d && d + `L119 30L0 30Z`);
+  }
+  // L'icone tourne avec l'appareil et s'arrete avec lui.
+  for (const [k, n] of [['pump', s?.pumpRpm], ['fan', s?.fanRpm]]) $('spin-' + k).style.animationDuration = n > 0 ? Math.round(24000 / n) / 4 + 's' : '0s';
+}
 function paint() {
   const s = live.status, deg = v => v == null ? '--' : Math.round(v) + '°', rpm = v => v == null ? '--' : v.toLocaleString('fr-FR');
-  $('liquid').textContent = s?.liquid == null ? '--' : s.liquid.toFixed(1).replace('.', ',') + '°';
-  $('liquid').parentElement.style.setProperty('--heat', s?.liquid >= 50 ? '#ff6b57' : s?.liquid >= 42 ? '#ffc46b' : '#8fe0f0');
+  $('liquid').textContent = s?.liquid == null ? '--' : deg1(s.liquid);
+  $('pump-d').textContent = s?.pumpDuty == null ? '' : s.pumpDuty + ' %'; $('fan-d').textContent = s?.fanDuty == null ? '' : s.fanDuty + ' %';
   $('pump').textContent = rpm(s?.pumpRpm); $('fan').textContent = rpm(s?.fanRpm); $('cpu').textContent = deg(live.cpu); $('gpu').textContent = deg(live.gpu);
-  $('link').textContent = live.link === 'ok' ? live.model + ' connecté' : live.link === 'cam' ? 'NZXT CAM est ouvert. Quittez-le près de l\'horloge pour que Givre prenne le relais.' : live.message;
+  const ok = live.link === 'ok', why = live.link === 'cam' ? 'NZXT CAM est ouvert. Quittez-le près de l\'horloge pour que Givre prenne le relais.' : live.message;
+  $('link').textContent = ok ? live.model : ''; $('offline').hidden = ok || !why; if ($('offline').textContent !== why) $('offline').textContent = why;
   $('alarm').hidden = !live.alarm; if (live.alarm) $('alarm').textContent = ALARM[live.alarm];
   $('screen-note').textContent = live.screenNote; $('cpu-note').textContent = live.cpuNote; $('elevate').hidden = $('cpu-on').hidden = !/administrateur/.test(live.cpuNote);
-  $('hint').textContent = !s ? '' : s.pumpDuty == null ? 'Ce modèle n\'indique pas le pourcentage appliqué, seulement les tours par minute.' : `En ce moment : pompe à ${s.pumpDuty} %` + (s.fanDuty == null ? '. Les ventilateurs se règlent dans le BIOS de la carte mère.' : `, ventilateurs à ${s.fanDuty} %.`);
+  $('hint').textContent = !s ? '' : s.pumpDuty == null ? 'Ce modèle n\'indique pas le pourcentage appliqué, seulement les tours par minute.' : s.fanDuty == null ? 'Les ventilateurs se règlent dans le BIOS de la carte mère.' : '';
   models();
-  now();
+  now(); trace();
 }
 function blit(id, b) {
   const d = new Uint8Array(b); if (d.length !== 115200) return;
@@ -208,7 +246,7 @@ let shape = '';
 function models() {
   const k = [live.noFan, live.noScreen, live.noDraw].join(); if (k === shape) return; shape = k;
   $('r-fan').hidden = $('chan').hidden = live.noFan; if (live.noFan && ch === 'fan') { ch = 'pump'; marks(); }
-  $('p-cool').classList.toggle('bare', live.noScreen); $('page').hidden = $('edit').hidden = $('view').hidden = live.noDraw;
+  $('p-cool').classList.toggle('bare', live.noScreen); $('nav-edit').hidden = $('edit').hidden = $('r-view').hidden = live.noDraw;
   if (live.noDraw && !$('p-edit').hidden) page('cool'); if (!$('p-cool').hidden) build();
 }
 async function load() { snap = await call('snapshot'); cfg = snap.config; live = snap.live; screenUi(); marks(); }

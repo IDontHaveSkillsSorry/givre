@@ -3,6 +3,7 @@
 import bpy, json, math, random, sys
 from mathutils import Vector, Matrix
 mode, out, W, H, N = sys.argv[sys.argv.index("--") + 1:]; W, H, N = int(W), int(H), int(N)
+app = mode == "app"; mode = "icone" if app else mode # app : vue de l'icone, vitre plus degagee et givre mieux eclaire
 random.seed(7); rnd = random.random
 bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
 def mat(name, **k):
@@ -31,7 +32,7 @@ if mode != "fenetre":
 em = bpy.data.materials.new("ecran"); em.use_nodes = True; t = em.node_tree; t.nodes.clear()
 e = t.nodes.new("ShaderNodeEmission"); e.inputs[1].default_value = 0; o = t.nodes.new("ShaderNodeOutputMaterial")
 t.links.new(e.outputs[0], o.inputs[0])
-q = .52; s = mesh("ecran", [(-q, -q, -.036), (q, -q, -.036), (q, q, -.036), (-q, q, -.036)], [(0, 1, 2, 3)], em)
+q = .62 if app else .52; s = mesh("ecran", [(-q, -q, -.036), (q, -q, -.036), (q, q, -.036), (-q, q, -.036)], [(0, 1, 2, 3)], em)
 if mode != "tete": bpy.data.objects.remove(s)
 if mode == "fenetre": # dalle noire a la forme de la fenetre, bordee de metal
     def slab(n, x, y, r, z, m):
@@ -122,6 +123,7 @@ area((-1.2, 2.6, .1), (-.8, .9, -.1), 1.6, .3, 150, (.45, .84, 1))
 wd = bpy.data.worlds.new("w"); sc.world = wd; wd.use_nodes = True
 bg = next((n for n in wd.node_tree.nodes if n.type == "BACKGROUND"), None)
 if bg: bg.inputs[0].default_value = (.010, .016, .022, 1); bg.inputs[1].default_value = .6
+if bg and app: bg.inputs[0].default_value = (.55, .66, .74, 1); bg.inputs[1].default_value = .55
 # camera
 c = bpy.data.cameras.new("c"); co = bpy.data.objects.new("c", c); sc.collection.objects.link(co); sc.camera = co
 co.location = (-2.3, -1.3, 7.7); back = (co.location - Vector((0, 0, -.05))).normalized(); right = Vector((0, 1, 0)).cross(back).normalized()
